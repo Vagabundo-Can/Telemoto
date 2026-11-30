@@ -113,6 +113,7 @@ class RecordingService : Service(), SensorEventListener, LocationListener {
     private var drLon = 0.0
 
     private var lastUiMs = 0L
+    private val marks = ArrayList<Long>()
     private var lastWearMs = 0L
     private var lastHrWrittenAt = 0L
     private var lastEcoHarsh = 0
@@ -257,6 +258,7 @@ class RecordingService : Service(), SensorEventListener, LocationListener {
         }
         analyzer = RideAnalyzer(app.prefs.value.th)
         recStartElapsed = SystemClock.elapsedRealtime()
+        marks.clear()
         drLat = fixLat; drLon = fixLon
         app.prefs.update { it.copy(lastMode = mode) }
         RideSession.update {
@@ -275,6 +277,7 @@ class RecordingService : Service(), SensorEventListener, LocationListener {
         val t = SystemClock.elapsedRealtime() - recStartElapsed
         RideLogFormat.writeEvent(w, MarkEvent(t, "MARK"))
         a.addMark(t)
+        marks.add(t)
         RideSession.update { it.copy(marks = it.marks + 1) }
         app.speaker.say("İşaretlendi")
         WearBridge.sendEvent(this, WearProtocol.EVT_MARKED)
@@ -290,7 +293,7 @@ class RecordingService : Service(), SensorEventListener, LocationListener {
         runCatching { w?.flush(); w?.close() }
         var savedId: String? = null
         if (a != null && hdr != null) {
-            val st = a.finish()
+            val st = RideAnalyzer.analyze(a.samplesSnapshot(), marks, app.prefs.value.th)
             if (a.count > 25 * 10) {
                 app.store.saveSummary(hdr, st)
                 savedId = hdr.id
@@ -397,7 +400,7 @@ class RecordingService : Service(), SensorEventListener, LocationListener {
             RideSession.update {
                 it.copy(
                     elapsedMs = t, distanceM = dist, speedKmh = (v * 3.6).toFloat(),
-                    leanDeg = s.lean, gLon = s.gLon, gLat = s.gLat,
+                    leanDeg = s.lean, gLon = a.lastEventG, gLat = s.gLat,
                     maxLeanL = a.maxLeanLeft, maxLeanR = a.maxLeanRight,
                     maxSpeedKmh = a.maxSpeedMps * 3.6f,
                     avgSpeedKmh = if (t > 1000) (dist / (t / 1000.0) * 3.6).toFloat() else 0f,

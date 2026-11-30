@@ -122,7 +122,7 @@ class CoreTest {
         repeat(250) { add(0.0, 0.0) }                                   // 10 s düz
         repeat(100) { i -> add(35.0 * sin(Math.PI * i / 100.0), 0.0) }  // 4 s sağ viraj
         repeat(125) { add(0.0, 0.0) }                                   // 5 s düz
-        repeat(25) { add(0.0, -0.5) }                                   // 1 s fren
+        repeat(50) { add(0.0, -0.5) }                                   // 2 s fren
         while (v > 0.05) add(0.0, -0.3)                                  // durana kadar
         v = 0.0
         repeat(125) { add(0.0, 0.0) }                                   // 5 s bekle
@@ -143,6 +143,33 @@ class CoreTest {
         assertTrue("eko hızlanma ${stats.ecoAccelCount}", stats.ecoAccelCount >= 1)
         assertTrue(stats.distanceM > 300)
         assertEquals(35f, stats.maxLeanRight, 1f)
+    }
+
+    /** Gerçek sürüşte görülen durum: hız sabitken IMU'da 0,5 sn'lik +0,8 g darbe → olay sayılmamalı. */
+    @Test
+    fun analyzer_ignoresImuSpikeWithoutSpeedChange() {
+        val out = ArrayList<Sample>()
+        var lat = 39.97
+        for (i in 0 until 750) {
+            val t = i * 40L
+            val spike = i in 300..312
+            out.add(Sample(t, lat, 32.6, 900f, 20f, 0f, if (spike) 0.8f else 0.02f, 0f, 0f, t % 1000 == 0L))
+            lat += 20 * 0.04 / 111_320.0
+        }
+        val st = RideAnalyzer.analyze(out, emptyList(), Thresholds())
+        assertEquals(0, st.perfAccelCount)
+        assertTrue("maks gaz ${st.maxAccelG}", st.maxAccelG < 0.25f)
+    }
+
+    /** Kayıt sonunda telefon elde: hız ~0, yatış −64° → maks yatışa ve virajlara girmemeli. */
+    @Test
+    fun analyzer_trimsHandlingAtEnd() {
+        val base = synthRide()
+        val lastT = base.last().t
+        val tail = (1..1500).map { k -> base.last().copy(t = lastT + k * 40L, speed = if (k % 200 == 0) 2.5f else 0.1f, lean = -64f, gLon = 0.3f, gpsFresh = k % 25 == 0) }
+        val st = RideAnalyzer.analyze(base + tail, emptyList(), Thresholds())
+        assertTrue("maks sol ${st.maxLeanLeft}", st.maxLeanLeft < 5f)
+        assertEquals(1, st.cornerCount)
     }
 
     @Test

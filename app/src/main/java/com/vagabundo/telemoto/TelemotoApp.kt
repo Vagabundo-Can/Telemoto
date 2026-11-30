@@ -19,6 +19,7 @@ class TelemotoApp : Application() {
         prefs = Prefs(this)
         store = RideStore(this)
         speaker = Speaker(this)
+        Thread { runCatching { store.reanalyzeOutdated(prefs.value.th) } }.apply { priority = Thread.MIN_PRIORITY }.start()
         Configuration.getInstance().apply {
             userAgentValue = "Telemoto/${BuildConfigHelper.version(this@TelemotoApp)}"
             osmdroidBasePath = cacheDir

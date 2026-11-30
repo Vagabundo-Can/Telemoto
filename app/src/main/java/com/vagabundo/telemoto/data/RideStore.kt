@@ -28,6 +28,27 @@ data class RideSummary(
 )
 
 class RideStore(ctx: Context) {
+    companion object {
+        /** Analiz algoritması değişince artar; eski özetler açılışta yeniden hesaplanır. */
+        const val ANALYZER_VERSION = 2
+    }
+
+    /** Eski analizle kaydedilmiş özetleri yeni algoritmayla yeniden hesaplar (arka planda çağrılır). */
+    fun reanalyzeOutdated(th: Thresholds) {
+        dir.listFiles { f -> f.name.endsWith(".sum") }?.forEach { f ->
+            val av = f.readLines().firstOrNull { it.startsWith("av=") }?.substringAfter('=')?.toIntOrNull() ?: 1
+            if (av >= ANALYZER_VERSION) return@forEach
+            val id = f.name.removeSuffix(".sum")
+            runCatching {
+                val p = RideLogFormat.read(logFile(id))
+                if (p.samples.size > 1) {
+                    val name = summary(id)?.name ?: p.header.name
+                    saveSummary(p.header.copy(name = name), com.vagabundo.telemoto.analysis.RideAnalyzer.analyze(p.samples, p.events.map { it.t }, th))
+                }
+            }
+        }
+    }
+
     val dir: File = File(ctx.getExternalFilesDir(null) ?: ctx.filesDir, "ridelogs").apply { mkdirs() }
 
     fun logFile(id: String) = File(dir, "$id.ridelog")
@@ -81,7 +102,7 @@ class RideStore(ctx: Context) {
             "maxLeanL" to s.maxLeanL, "maxLeanR" to s.maxLeanR, "corners" to s.corners,
             "maxBrakeG" to s.maxBrakeG, "hardBrakes" to s.hardBrakes, "eco" to (s.ecoScore ?: -1),
             "stops" to s.stops, "stoppedS" to s.stoppedS, "pke" to s.pke,
-            "ecoAccel" to s.ecoAccel, "ecoBrake" to s.ecoBrake,
+            "ecoAccel" to s.ecoAccel, "ecoBrake" to s.ecoBrake, "av" to ANALYZER_VERSION,
         )
         sumFile(s.id).writeText(m.entries.joinToString("\n") { "${it.key}=${it.value}" })
     }

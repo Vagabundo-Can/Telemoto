@@ -67,7 +67,12 @@ data class RideStats(
 /**
  * Artımlı analiz: kayıt sırasında canlı sayaçlar, sonrasında tam dosya için aynı kod yolu.
  */
-class RideAnalyzer(private val th: Thresholds = Thresholds()) {
+class RideAnalyzer(
+    private val th: Thresholds = Thresholds(),
+    /** Analize katılan zaman aralığı (ms). Dışındaki örnekler yalnızca indeks/mesafe dizisini doldurur. */
+    private val activeFrom: Long = Long.MIN_VALUE,
+    private val activeTo: Long = Long.MAX_VALUE,
+) {
 
     private val samples = ArrayList<Sample>(50_000)
     private val cum = ArrayList<Double>(50_000)
@@ -90,14 +95,18 @@ class RideAnalyzer(private val th: Thresholds = Thresholds()) {
         var peak = 0f
         var peakIdx = -1
         var fired = false
-        fun push(s: Sample, idx: Int) {
-            val v = s.gLon
+        var belowSince = -1L
+        fun push(s: Sample, idx: Int, v: Float) {
             val over = if (below) v <= limit else v >= limit
             if (over) {
+                belowSince = -1
                 if (startT < 0) { startT = s.t; peak = v; peakIdx = idx; fired = false }
                 if ((below && v < peak) || (!below && v > peak)) { peak = v; peakIdx = idx }
                 if (!fired && (s.t - startT) / 1000f >= th.minEventSec) fired = true
             } else if (startT >= 0) {
+                // Kısa dalgalanmalar aynı olayı bölmesin: 1,5 sn eşik altında kalınca kapanır
+                if (belowSince < 0) belowSince = s.t
+                if (s.t - belowSince < 1500 && v != 0f) return
                 val dup = type == EventType.BRAKE && events.any { it.type == EventType.HARD_BRAKE && it.t >= startT }
                 if (fired && !dup) {
                     val p = samples[peakIdx]
@@ -115,6 +124,27 @@ class RideAnalyzer(private val th: Thresholds = Thresholds()) {
         Threshold(EventType.ECO_ACCEL, th.ecoAccelG, false),
         Threshold(EventType.ECO_BRAKE, th.ecoBrakeG, true),
     )
+
+    // Olay sinyali: telefonun ivmesi tek başına güvenilmez — yol darbesi ve süspansiyon/mount titreşimi,
+    // hız hiç değişmezken 0,3–1,0 g'lik sahte tepeler üretiyor (gerçek sürüşte doğrulandı).
+    // Bu yüzden olay ancak IMU (0,5 sn ortalama) ile GPS hız türevi aynı yönü gösterirse sayılır,
+    // büyüklüğü ikisinin küçüğüdür.
+    private var maSum = 0.0
+    private val maBuf = ArrayDeque<Float>()
+    private var gpsDv = 0.0
+    var lastEventG = 0f; private set
+    private var lastActiveIdx = 0
+
+    private fun eventSignal(s: Sample, prevFix: Sample?): Float {
+        maBuf.addLast(s.gLon); maSum += s.gLon
+        while (maBuf.size > 12) maSum -= maBuf.removeFirst()
+        val ma = maSum / maBuf.size
+        if (s.gpsFresh && prevFix != null) {
+            val dt = (s.t - prevFix.t) / 1000.0
+            if (dt in 0.5..3.0) gpsDv = (s.speed - prevFix.speed) / dt / G
+        }
+        return if (ma * gpsDv <= 0) 0f else (kotlin.math.sign(ma) * min(kotlin.math.abs(ma), kotlin.math.abs(gpsDv))).toFloat()
+    }
 
     // Viraj durum makinesi
     private var cStart = -1
@@ -148,13 +178,15 @@ class RideAnalyzer(private val th: Thresholds = Thresholds()) {
     val maxBrakeG get() = maxBrake
     val maxAccelG get() = maxAccel
 
-    private fun lastT() = if (samples.isEmpty()) 0L else samples.last().t
+    private fun lastT() = if (samples.isEmpty()) 0L else samples[lastActiveIdx.coerceAtMost(samples.size - 1)].t
 
     fun push(s: Sample) {
         val idx = samples.size
         val prev = samples.lastOrNull()
         samples.add(s)
 
+        val active = s.t in activeFrom..activeTo
+        val prevFix = lastFix
         // Mesafe: yalnızca taze GPS örnekleri arasında
         if (s.gpsFresh) {
             val lf = lastFix
@@ -162,24 +194,30 @@ class RideAnalyzer(private val th: Thresholds = Thresholds()) {
                 val d = haversine(lf.lat, lf.lon, s.lat, s.lon)
                 val dt = (s.t - lf.t) / 1000.0
                 // GPS sıçramalarını ele: 300 km/h üstü hareketi yok say
-                if (dt > 0 && d / dt < 85.0 && s.speed > 0.5f) distance += d
+                if (active && dt > 0 && d / dt < 85.0 && s.speed > 0.5f) distance += d
             }
             lastFix = s
         }
         cum.add(distance)
 
+        val ge = eventSignal(s, prevFix)
+        lastEventG = ge
+        if (!active) return
+        lastActiveIdx = idx
         if (prev != null && s.speed > th.moveSpeedMps) movingTimeS += (s.t - prev.t) / 1000.0
         maxSpeed = max(maxSpeed, s.speed)
-        if (s.speed > 2f) {
+        // Fiziksel olarak mümkün olmayan yatış (telefon mount'tan alınmış vb.) maksimumlara girmez
+        val plausible = kotlin.math.abs(s.lean) <= MAX_PLAUSIBLE_LEAN
+        if (s.speed > 2f && plausible) {
             if (s.lean < 0) maxL = max(maxL, -s.lean) else maxR = max(maxR, s.lean)
         }
         if (s.speed > 1.5f) {
-            maxBrake = min(maxBrake, s.gLon)
-            maxAccel = max(maxAccel, s.gLon)
+            maxBrake = min(maxBrake, ge)
+            maxAccel = max(maxAccel, ge)
         }
 
-        if (s.speed > 1.5f) detectors.forEach { it.push(s, idx) }
-        pushCorner(s, idx)
+        if (s.speed > 1.5f) detectors.forEach { it.push(s, idx, ge) }
+        if (plausible) pushCorner(s, idx)
         pushStop(s)
         pushPke(s)
     }
@@ -195,7 +233,7 @@ class RideAnalyzer(private val th: Thresholds = Thresholds()) {
             return
         }
         // S virajı: ters yöne başlangıç eşiği aşıldıysa mevcut virajı kapat, yenisini aç
-        if (sg != cSign && mag >= th.cornerStartDeg) {
+        if (sg != cSign && mag >= th.cornerStartDeg && s.speed > 2f) {
             closeCorner(idx - 1)
             cStart = idx; cSign = sg; cApex = idx; cBelowSince = -1
             return
@@ -280,13 +318,13 @@ class RideAnalyzer(private val th: Thresholds = Thresholds()) {
     fun ecoScore(): Int? = if (distance < 1000) null else (100 - ecoLoss().total).toInt().coerceIn(0, 100)
 
     fun finish(): RideStats {
-        if (cStart >= 0) closeCorner(samples.size - 1)
+        if (cStart >= 0) closeCorner(lastActiveIdx)
         // açık kalan olay pencerelerini kapat
         samples.lastOrNull()?.let { last ->
-            val closer = last.copy(gLon = 0f)
-            detectors.forEach { it.push(closer, samples.size - 1) }
+            detectors.forEach { it.push(last, samples.size - 1, 0f) }
         }
-        val durationS = if (samples.size > 1) (samples.last().t - samples.first().t) / 1000.0 else 0.0
+        val act = samples.filter { it.t in activeFrom..activeTo }
+        val durationS = if (act.size > 1) (act.last().t - act.first().t) / 1000.0 else 0.0
         return RideStats(
             durationS = durationS,
             distanceM = distance,
@@ -309,7 +347,32 @@ class RideAnalyzer(private val th: Thresholds = Thresholds()) {
         )
     }
 
+    /** Analizdeki örnekler (servis kayıt bitince kırpılmış yeniden analiz için kullanır). */
+    fun samplesSnapshot(): List<Sample> = samples.toList()
+
     companion object {
+        private const val G = 9.80665
+        const val MAX_PLAUSIBLE_LEAN = 62f
+        /** Kayıt başı/sonundaki hareketsiz bölümden (telefon elde, motor park) analize katılan pay. */
+        private const val TRIM_PAD_MS = 10_000L
+
+        /**
+         * Hareketin başladığı ilk ve bittiği son ana göre kırpar (hız > 3 m/s, ±10 sn).
+         * Sürüş sonunda telefonu mount'tan alırken oluşan sahte yatış/ivmeler böylece analize girmez.
+         */
+        fun activeWindow(samples: List<Sample>): LongRange {
+            // Gerçek sürüş: en az 5 sn kesintisiz > 3 m/s. Elde yürürken GPS gürültüsü bunu sağlamaz.
+            fun sustained(i: Int, dir: Int): Boolean {
+                var k = i; val t0 = samples[i].t
+                while (k in samples.indices && samples[k].speed > 3f) { if (kotlin.math.abs(samples[k].t - t0) >= 5000) return true; k += dir }
+                return false
+            }
+            val first = samples.indices.firstOrNull { samples[it].speed > 3f && sustained(it, 1) }
+            val last = samples.indices.reversed().firstOrNull { samples[it].speed > 3f && sustained(it, -1) }
+            if (first == null || last == null || last <= first) return Long.MIN_VALUE..Long.MAX_VALUE
+            return (samples[first].t - TRIM_PAD_MS)..(samples[last].t + TRIM_PAD_MS)
+        }
+
         /**
          * Puan kaybı (100'den düşülür):
          *  ani hızlanma: 2,0 × (adet / 10 km), en çok 30
@@ -339,7 +402,8 @@ class RideAnalyzer(private val th: Thresholds = Thresholds()) {
         }
 
         fun analyze(samples: List<Sample>, marks: List<Long>, th: Thresholds): RideStats {
-            val a = RideAnalyzer(th)
+            val w = activeWindow(samples)
+            val a = RideAnalyzer(th, w.first, w.last)
             samples.forEach { a.push(it) }
             marks.forEach { a.addMark(it) }
             return a.finish()

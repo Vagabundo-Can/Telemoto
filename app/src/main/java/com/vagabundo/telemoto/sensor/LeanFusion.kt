@@ -85,7 +85,8 @@ class LeanFusion(
         phi = phi.coerceIn(-MAX_LEAN_RAD, MAX_LEAN_RAD)
 
         gLat = (-v * yawRate / G).coerceIn(-2.0, 2.0)
-        if (v > 0.5) speed = max(0.0, speed + gLon * G * dt)
+        // GPS yokken hız IMU ile en çok 3 sn ilerletilir; sonra sabit kalır (sapma birikmesin)
+        if (v > 0.5 && tNs / 1_000_000 - lastFixMs < 3000) speed = max(0.0, speed + gLon * G * dt)
     }
 
     fun onAccel(tNs: Long, x: Double, y: Double, z: Double) {

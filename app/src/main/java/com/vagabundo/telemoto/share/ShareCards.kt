@@ -221,12 +221,31 @@ object ShareCards {
         f.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
         val uri = FileProvider.getUriForFile(ctx, ctx.packageName + ".files", f)
         val i = Intent(Intent.ACTION_SEND).setType("image/png").putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        ctx.startActivity(Intent.createChooser(i, "Paylaş").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        launchUnlocked(ctx, Intent.createChooser(i, "Paylaş"))
+    }
+
+    /**
+     * Telemoto kilit ekranının üstünde açılabiliyor (sürüş için), ama Android paylaşım menüsü kilitliyken
+     * görünmüyor. Kilitliyse önce kilidi açtırır, sonra menüyü açar.
+     */
+    fun launchUnlocked(ctx: Context, chooser: Intent) {
+        chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val km = ctx.getSystemService(android.app.KeyguardManager::class.java)
+        val act = ctx as? android.app.Activity
+        if (act != null && km != null && km.isKeyguardLocked) {
+            km.requestDismissKeyguard(act, object : android.app.KeyguardManager.KeyguardDismissCallback() {
+                override fun onDismissSucceeded() { runCatching { ctx.startActivity(chooser) } }
+            })
+        } else {
+            runCatching { ctx.startActivity(chooser) }.onFailure {
+                android.widget.Toast.makeText(ctx, "Paylaşılamadı: ${it.message}", android.widget.Toast.LENGTH_LONG).show()
+            }
+        }
     }
 
     fun shareFile(ctx: Context, f: File, mime: String) {
         val uri = FileProvider.getUriForFile(ctx, ctx.packageName + ".files", f)
         val i = Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        ctx.startActivity(Intent.createChooser(i, "Dışa aktar").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        launchUnlocked(ctx, Intent.createChooser(i, "Dışa aktar"))
     }
 }
