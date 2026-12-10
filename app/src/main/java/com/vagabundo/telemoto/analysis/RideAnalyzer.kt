@@ -32,8 +32,8 @@ data class Corner(
     val startDistM: Double,
 )
 
-data class EcoLoss(val accel: Double, val brake: Double, val stops: Double, val variation: Double) {
-    val total get() = accel + brake + stops + variation
+data class EcoLoss(val accel: Double, val brake: Double, val stops: Double, val variation: Double, val harsh: Double = 0.0) {
+    val total get() = accel + brake + stops + variation + harsh
 }
 
 data class RideStats(
@@ -53,6 +53,8 @@ data class RideStats(
     val pke: Double,
     val ecoAccelCount: Int,
     val ecoBrakeCount: Int,
+    /** Hareket süresinin yüzde kaçı |ivme| > HARSH_G ile geçti. */
+    val harshPct: Double,
     val ecoLoss: EcoLoss,
     val ecoScore: Int?,
     /** Her örneğe karşılık birikimli mesafe (m). */
@@ -165,6 +167,10 @@ class RideAnalyzer(
     private var pkeLastV = 0.0
     private var pkeSum = 0.0
 
+    // Sert ivme payı: hareket halindeyken |ge| > HARSH_G geçen süre
+    private var harshS = 0.0
+    private var harshMoveS = 0.0
+
     val count get() = samples.size
     val distanceM get() = distance
     val maxLeanLeft get() = maxL
@@ -175,6 +181,7 @@ class RideAnalyzer(
     val stoppedSeconds get() = stoppedS + if (stopped) (lastT() - stopStartT) / 1000.0 else 0.0
     fun eventCount(t: EventType) = events.count { it.type == t }
     val pke get() = if (distance > 50) pkeSum / distance else 0.0
+    val harshPct get() = if (harshMoveS > 30) 100.0 * harshS / harshMoveS else 0.0
     val maxBrakeG get() = maxBrake
     val maxAccelG get() = maxAccel
 
@@ -204,7 +211,12 @@ class RideAnalyzer(
         lastEventG = ge
         if (!active) return
         lastActiveIdx = idx
-        if (prev != null && s.speed > th.moveSpeedMps) movingTimeS += (s.t - prev.t) / 1000.0
+        if (prev != null && s.speed > th.moveSpeedMps) {
+            val dt = ((s.t - prev.t) / 1000.0).coerceAtMost(1.0)
+            movingTimeS += dt
+            harshMoveS += dt
+            if (kotlin.math.abs(ge) > HARSH_G) harshS += dt
+        }
         maxSpeed = max(maxSpeed, s.speed)
         // Fiziksel olarak mümkün olmayan yatış (telefon mount'tan alınmış vb.) maksimumlara girmez
         val plausible = kotlin.math.abs(s.lean) <= MAX_PLAUSIBLE_LEAN
@@ -313,7 +325,7 @@ class RideAnalyzer(
     }
 
     /** Ekonomi skoru ve puan kaybı dökümü. 1 km altında skor verilmez. */
-    fun ecoLoss(): EcoLoss = computeLoss(distance, eventCount(EventType.ECO_ACCEL), eventCount(EventType.ECO_BRAKE), stops, pke)
+    fun ecoLoss(): EcoLoss = computeLoss(distance, eventCount(EventType.ECO_ACCEL), eventCount(EventType.ECO_BRAKE), stops, pke, harshPct)
 
     fun ecoScore(): Int? = if (distance < 1000) null else (100 - ecoLoss().total).toInt().coerceIn(0, 100)
 
@@ -341,6 +353,7 @@ class RideAnalyzer(
             pke = pke,
             ecoAccelCount = eventCount(EventType.ECO_ACCEL),
             ecoBrakeCount = eventCount(EventType.ECO_BRAKE),
+            harshPct = harshPct,
             ecoLoss = ecoLoss(),
             ecoScore = ecoScore(),
             cumDist = cum.toDoubleArray(),
@@ -373,22 +386,29 @@ class RideAnalyzer(
             return (samples[first].t - TRIM_PAD_MS)..(samples[last].t + TRIM_PAD_MS)
         }
 
+        /** Sert ivme payı eşiği (g). Rahat şehir kalkışı ~0,08–0,10 g, belirgin gaz/fren 0,12 g üstü. */
+        const val HARSH_G = 0.12f
+
         /**
-         * Puan kaybı (100'den düşülür). Her kalemde normal trafikte kaçınılmaz olan kadarı ücretsiz:
-         *  ani hızlanma: 1,5 × max(0, adet/10 km − 2), en çok 25
-         *  ani fren:     2,0 × max(0, adet/10 km − 1), en çok 25
+         * Puan kaybı (100'den düşülür). Her kalemde normal trafikte kaçınılmaz olan kadarı ücretsiz,
+         * fazlası hızla puan götürür:
+         *  ani hızlanma: 2,0 × max(0, adet/10 km − 1), en çok 20
+         *  ani fren:     3,0 × max(0, adet/10 km − 0,5), en çok 20
          *  dur-kalk:     3 × max(0, duruş/km − 1,0), en çok 10   (ışıklı şehir trafiği ~0,5–1/km)
-         *  hız dalgalanması (PKE): 25 × max(0, PKE − 0,40 m/s²), en çok 15
+         *  hız dalgalanması (PKE): 30 × max(0, PKE − 0,30 m/s²), en çok 20
+         *  sert ivme payı: 3,0 × max(0, %süre(|a| > 0,12 g) − 3), en çok 25
+         * Akıcı sürüş: 10 km'de ≤1 sert kalkış, PKE ≤ 0,30, gaz/frenin %97'si 0,12 g altında → 100.
          */
-        fun computeLoss(distM: Double, acc: Int, brk: Int, stops: Int, pke: Double): EcoLoss {
+        fun computeLoss(distM: Double, acc: Int, brk: Int, stops: Int, pke: Double, harshPct: Double = 0.0): EcoLoss {
             if (distM < 100) return EcoLoss(0.0, 0.0, 0.0, 0.0)
             val per10 = 10_000.0 / distM
             val km = distM / 1000.0
             return EcoLoss(
-                accel = min(25.0, 1.5 * max(0.0, acc * per10 - 2.0)),
-                brake = min(25.0, 2.0 * max(0.0, brk * per10 - 1.0)),
+                accel = min(20.0, 2.0 * max(0.0, acc * per10 - 1.0)),
+                brake = min(20.0, 3.0 * max(0.0, brk * per10 - 0.5)),
                 stops = min(10.0, 3.0 * max(0.0, stops / km - 1.0)),
-                variation = min(15.0, 25.0 * max(0.0, pke - 0.40)),
+                variation = min(20.0, 30.0 * max(0.0, pke - 0.30)),
+                harsh = min(25.0, 3.0 * max(0.0, harshPct - 3.0)),
             )
         }
 

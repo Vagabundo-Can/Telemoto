@@ -90,11 +90,33 @@ class CoreTest {
         assertTrue(!r.ok)
     }
 
+    /** Dikey, şarj girişi altta, 20° arkaya yatık: ileri ekseni ekranın içine, sağ = telefonun +x'i. */
     @Test
-    fun calibration_rejectsPortraitPhone() {
-        val accel = List(200) { V3(0.0, g, 0.0) }     // dikey: +y yukarı
-        val gyro = List(200) { V3.ZERO }
-        assertTrue(!Calibrator.compute(accel, gyro).ok)
+    fun calibration_portraitPortDown() {
+        val t = Math.toRadians(20.0)
+        val up = V3(0.0, cos(t), sin(t))
+        val r = Calibrator.compute(List(200) { up * g }, List(200) { V3.ZERO })
+        assertTrue(r.message, r.ok)
+        assertEquals(com.vagabundo.telemoto.sensor.Mount.PORT_DOWN, r.mount)
+        assertEquals(-1.0, r.rotation.by.x, 0.02)          // motorun solu = telefonun −x'i
+        assertEquals(-cos(t), r.rotation.bx.z, 0.02)
+        assertEquals(sin(t), r.rotation.bx.y, 0.02)
+        assertEquals(20.0, r.pitchDeg, 1.0)
+    }
+
+    @Test
+    fun calibration_portraitPortUp_flipsSides() {
+        val up = V3(0.0, -cos(0.2), sin(0.2))
+        val r = Calibrator.compute(List(200) { up * g }, List(200) { V3.ZERO })
+        assertTrue(r.message, r.ok)
+        assertEquals(com.vagabundo.telemoto.sensor.Mount.PORT_UP, r.mount)
+        assertEquals(1.0, r.rotation.by.x, 0.02)
+    }
+
+    @Test
+    fun calibration_rejectsFlatPhone() {
+        val accel = List(200) { V3(0.0, 0.0, g) }      // telefon düz yatıyor
+        assertTrue(!Calibrator.compute(accel, List(200) { V3.ZERO }).ok)
     }
 
     /** Koordineli virajda ivme ölçer ~0 gösterirken füzyon gerçek yatışa yakınsamalı. */
@@ -194,15 +216,16 @@ class CoreTest {
 
     @Test
     fun ecoLoss_formula() {
-        // Normal bir şehir içi gidiş: hiç puan kaybı yok
-        val ok = RideAnalyzer.computeLoss(18_600.0, 3, 1, 14, 0.31)
+        // Gerçekten akıcı şehir içi gidiş: puan kaybı yok
+        val ok = RideAnalyzer.computeLoss(18_600.0, 1, 0, 14, 0.28, 2.5)
         assertEquals(0.0, ok.total, 1e-9)
-        // Sert bir sürüş: 10 km'de 8 ani hızlanma, 4 ani fren, 25 duruş, PKE 0,55 → skor ~77
-        val l = RideAnalyzer.computeLoss(10_000.0, 8, 4, 25, 0.55)
-        assertEquals(9.0, l.accel, 0.01)
-        assertEquals(6.0, l.brake, 0.01)
+        // Sert sürüş: 10 km'de 8 ani hızlanma, 4 ani fren, 25 duruş, PKE 0,55, sürenin %12'si sert
+        val l = RideAnalyzer.computeLoss(10_000.0, 8, 4, 25, 0.55, 12.0)
+        assertEquals(14.0, l.accel, 0.01)
+        assertEquals(10.5, l.brake, 0.01)
         assertEquals(4.5, l.stops, 0.01)
-        assertEquals(3.75, l.variation, 0.01)
+        assertEquals(7.5, l.variation, 0.01)
+        assertEquals(25.0, l.harsh, 0.01)
     }
 
     @Test

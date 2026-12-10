@@ -31,6 +31,33 @@ data class MountRotation(val bx: V3, val by: V3, val bz: V3) {
     }
 }
 
+/**
+ * Telefonun mount'taki duruşu. Ekran sürücüye bakar; fark, şarj girişinin hangi yanda olduğudur.
+ * phoneRight: sürücünün sağının telefon koordinatlarındaki karşılığı.
+ */
+enum class Mount(val label: String, val portrait: Boolean, val phoneRight: V3) {
+    PORT_LEFT("Yatay · şarj girişi solda", false, V3(0.0, 1.0, 0.0)),
+    PORT_RIGHT("Yatay · şarj girişi sağda", false, V3(0.0, -1.0, 0.0)),
+    PORT_DOWN("Dikey · şarj girişi altta", true, V3(1.0, 0.0, 0.0)),
+    PORT_UP("Dikey · şarj girişi üstte", true, V3(-1.0, 0.0, 0.0));
+
+    companion object {
+        /**
+         * Yerçekimi (durağan ivme) vektöründen duruş. Yerçekiminin yarısından fazlası telefonun
+         * x ya da y ekseninde değilse (telefon yatırılmış/düz) null.
+         *  yatay: şarj solda → +x aşağı (a.x < 0); dikey: şarj altta → +y yukarı (a.y > 0)
+         */
+        fun detect(a: V3): Mount? {
+            val n = a.norm().coerceAtLeast(1e-6)
+            return if (abs(a.x) >= abs(a.y)) {
+                when { a.x < -0.5 * n -> PORT_LEFT; a.x > 0.5 * n -> PORT_RIGHT; else -> null }
+            } else {
+                when { a.y > 0.5 * n -> PORT_DOWN; a.y < -0.5 * n -> PORT_UP; else -> null }
+            }
+        }
+    }
+}
+
 data class CalibrationResult(
     val ok: Boolean,
     val message: String,
@@ -41,13 +68,15 @@ data class CalibrationResult(
     /** Mount'un öne/arkaya eğimi (derece). */
     val pitchDeg: Double,
     val gyroBiasDps: Double,
-    /** Şarj girişi solda mı (ekran yönü bundan seçilir: sol → ters yatay, sağ → yatay). */
-    val portLeft: Boolean = true,
-)
+    /** Telefonun duruşu; kayıt ekranının yönü bundan seçilir. */
+    val mount: Mount = Mount.PORT_LEFT,
+) {
+    val portLeft get() = mount == Mount.PORT_LEFT
+}
 
 /**
  * Kalibrasyon: motor dik ve durağanken ~2 sn ivme + gyro ortalaması.
- * Telefon yatay; şarj girişi solda → telefonun +y ekseni sürücünün sağını gösterir.
+ * Telefon yatay ya da dikey olabilir; duruş yerçekiminden otomatik bulunur (bkz. [Mount]).
  */
 object Calibrator {
     const val G = 9.80665
@@ -81,11 +110,10 @@ object Calibrator {
             return fail("Motor hareket ediyor — 2 sn sabit tut (rölanti titreşimi sorun değil)")
 
         val up = aMean.unit()                       // ivme ölçer durağanken yukarıyı gösterir
-        // Yatay montaj: şarj girişi solda → telefonun +x'i aşağı bakar (up.x < 0) ve +y sağı gösterir.
-        // Şarj girişi sağdaysa her ikisi de ters döner; sağ/sol işareti otomatik düzelir.
-        if (abs(up.x) < 0.5) return fail("Telefon yatay takılı değil — şarj girişi yana bakacak şekilde tak")
-        val portLeft = up.x < 0
-        val phoneRight = if (portLeft) V3(0.0, 1.0, 0.0) else V3(0.0, -1.0, 0.0)
+        // Duruş: yatay (şarj solda/sağda) ya da dikey (şarj altta/üstte). Sağ/sol işareti buna göre düzelir.
+        val mount = Mount.detect(up)
+            ?: return fail("Telefon düz ya da çapraz duruyor — yatay ya da dikey, ekran sana bakacak şekilde tak")
+        val phoneRight = mount.phoneRight
         val sideComp = phoneRight dot up
         val rollDeg = Math.toDegrees(asin(sideComp.coerceIn(-1.0, 1.0)))
         if (abs(rollDeg) > MAX_ROLL_DEG) {
@@ -100,6 +128,6 @@ object Calibrator {
         val pitch = Math.toDegrees(asin((V3(0.0, 0.0, 1.0) dot up).coerceIn(-1.0, 1.0)))
 
         val msg = if (abs(rollDeg) > WARN_ROLL_DEG) "Kalibre edildi — yanal eğim ${"%.1f".format(rollDeg)}°: motor dik miydi?" else "Kalibre edildi"
-        return CalibrationResult(true, msg, rot, gMean, rollDeg, pitch, Math.toDegrees(gMean.norm()), portLeft)
+        return CalibrationResult(true, msg, rot, gMean, rollDeg, pitch, Math.toDegrees(gMean.norm()), mount)
     }
 }

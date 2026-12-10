@@ -39,6 +39,7 @@ import com.vagabundo.telemoto.data.RideLogFormat
 import com.vagabundo.telemoto.data.RideMode
 import com.vagabundo.telemoto.data.Sample
 import com.vagabundo.telemoto.sensor.Calibrator
+import com.vagabundo.telemoto.sensor.Mount
 import com.vagabundo.telemoto.sensor.LeanFusion
 import com.vagabundo.telemoto.sensor.V3
 import java.io.BufferedWriter
@@ -350,13 +351,13 @@ class RecordingService : Service(), SensorEventListener, LocationListener {
             // Durağanlık: son 0,5 sn'nin ORTALAMA dönüşü (rölanti titreşimi ortalamada sıfırlanır)
             val recent = gyroBuf.takeLast(50)
             val gyroMean = if (recent.isEmpty()) 1.0 else recent.fold(V3.ZERO) { s, v -> s + v }.times(1.0 / recent.size).norm()
-            // Yatık taraf: yerçekiminin %50'den fazlası telefonun x ekseninde ise karar verilir
-            val side = when { a.x < -0.5 * n -> true; a.x > 0.5 * n -> false; else -> null }
-            val rollSign = if (side == false) -1.0 else 1.0
+            // Duruş: yerçekiminin %50'den fazlası telefonun x ya da y ekseninde ise karar verilir
+            val mount = Mount.detect(a)
+            val right = (mount ?: RideSession.flow.value.mount ?: Mount.PORT_LEFT).phoneRight
             RideSession.update {
                 it.copy(
-                    portLeft = side ?: it.portLeft,
-                    bubbleRollDeg = (rollSign * Math.toDegrees(asin((a.y / n).coerceIn(-1.0, 1.0)))).toFloat(),
+                    mount = mount ?: it.mount,
+                    bubbleRollDeg = Math.toDegrees(asin(((right dot a) / n).coerceIn(-1.0, 1.0))).toFloat(),
                     bubblePitchDeg = Math.toDegrees(asin((a.z / n).coerceIn(-1.0, 1.0))).toFloat(),
                     stationary = gyroMean < Calibrator.MAX_GYRO_RAD_S,
                     gpsFix = haveFix && nowE - fixElapsed < 3000,

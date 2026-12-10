@@ -55,6 +55,7 @@ import com.vagabundo.telemoto.share.CardTemplate
 import com.vagabundo.telemoto.share.ShareCards
 import com.vagabundo.telemoto.ui.Amber
 import com.vagabundo.telemoto.ui.LocalTm
+import com.vagabundo.telemoto.ui.MapPin
 import com.vagabundo.telemoto.ui.RideMap
 import com.vagabundo.telemoto.ui.components.BigValue
 import com.vagabundo.telemoto.ui.components.Ico
@@ -132,6 +133,16 @@ fun RideDetailScreen(id: String, onBack: () -> Unit, initialFraction: Float = 0f
     val si = d.idx[pos.coerceIn(0, d.idx.size - 1)]
     val cur = samples.getOrNull(si)
     val mapPts = remember(d) { d.idx.map { samples[it] } }
+    val maxima = remember(d) { findMaxima(samples) }
+    val pins = remember(maxima, tab, t) {
+        buildList {
+            if (tab == RideMode.PERF) {
+                samples.getOrNull(maxima.l)?.let { add(MapPin(it.lat, it.lon, "Maks L ${abs(it.lean).toInt()}°", t.left)) }
+                samples.getOrNull(maxima.r)?.let { add(MapPin(it.lat, it.lon, "Maks S ${it.lean.toInt()}°", t.right)) }
+            }
+            samples.getOrNull(maxima.v)?.let { add(MapPin(it.lat, it.lon, "Maks ${(it.speed * 3.6f).toInt()} km/h", Amber, Color(0xFF0B0E11))) }
+        }
+    }
     val heading = remember(si) {
         val a = samples.getOrNull((si - 12).coerceAtLeast(0)); val b = samples.getOrNull((si + 12).coerceAtMost(samples.size - 1))
         if (a != null && b != null) Math.toDegrees(atan2((b.lon - a.lon) * cos(Math.toRadians(a.lat)), b.lat - a.lat)).toFloat() else 0f
@@ -174,7 +185,15 @@ fun RideDetailScreen(id: String, onBack: () -> Unit, initialFraction: Float = 0f
         Segmented(listOf(RideMode.PERF to "Performans", RideMode.ECO to "Ekonomi"), tab, Modifier.fillMaxWidth().padding(horizontal = 16.dp)) { tab = it }
 
         Box(Modifier.fillMaxWidth().height(250.dp).padding(horizontal = 16.dp, vertical = 10.dp).clip(RoundedCornerShape(16.dp))) {
-            RideMap(mapPts, d.stats.events, tab == RideMode.ECO, cur, heading, Modifier.fillMaxSize())
+            val label = cur?.let {
+                val v = "${(it.speed * 3.6f).toInt()} km/h"
+                if (tab == RideMode.PERF) "$v · ${abs(it.lean).toInt()}°${if (abs(it.lean) < 5) "" else if (it.lean > 0) " S" else " L"}"
+                else "$v · ${signedG(it.gLon)} g"
+            }
+            RideMap(
+                mapPts, d.stats.events, tab == RideMode.ECO, cur, heading, Modifier.fillMaxSize(),
+                pins = pins, cursorLabel = label, onTapIndex = { pos = it },
+            )
             Row(Modifier.align(Alignment.BottomStart).padding(8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (tab == RideMode.PERF) { Chip("● Sol (L)", t.left); Chip("● Sağ (S)", t.right); Chip("○ Fren", t.red) }
                 else { Chip("● Duruş", t.mute); Chip("▲ Ani hızl.", t.accInk); Chip("▼ Ani fren", t.red) }
@@ -368,6 +387,7 @@ private fun EcoSection(st: RideStats, base: Double?) {
                 LossBar("Ani fren", st.ecoLoss.brake, t.red)
                 LossBar("Dur-kalk", st.ecoLoss.stops, t.mute)
                 LossBar("Hız dalgalanması", st.ecoLoss.variation, t.mute)
+                LossBar("Sert gaz/fren %${f1(st.harshPct)}", st.ecoLoss.harsh, t.accInk)
             }
         }
     }
@@ -399,8 +419,26 @@ private fun LossBar(name: String, v: Double, color: Color) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(name, color = t.ink, fontSize = 12.sp, modifier = Modifier.width(110.dp))
         Box(Modifier.weight(1f).height(8.dp).clip(RoundedCornerShape(4.dp)).background(t.well)) {
-            Box(Modifier.fillMaxWidth((v / 30.0).toFloat().coerceIn(0f, 1f)).height(8.dp).background(color))
+            Box(Modifier.fillMaxWidth((v / 25.0).toFloat().coerceIn(0f, 1f)).height(8.dp).background(color))
         }
         Text("−${v.toInt()}", color = t.ink, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(30.dp))
     }
+}
+
+/** Maks sol/sağ yatış ve maks hızın örnek indeksleri (analizle aynı aktif pencere ve makullük sınırı). */
+private class MaxIdx(val l: Int, val r: Int, val v: Int)
+
+private fun findMaxima(samples: List<Sample>): MaxIdx {
+    if (samples.size < 2) return MaxIdx(-1, -1, -1)
+    val w = RideAnalyzer.activeWindow(samples)
+    var l = -1; var r = -1; var v = -1
+    samples.forEachIndexed { i, s ->
+        if (s.t !in w || s.lat == 0.0) return@forEachIndexed
+        if (s.speed > 2f && abs(s.lean) <= RideAnalyzer.MAX_PLAUSIBLE_LEAN) {
+            if (s.lean < 0 && (l < 0 || s.lean < samples[l].lean)) l = i
+            if (s.lean > 0 && (r < 0 || s.lean > samples[r].lean)) r = i
+        }
+        if (v < 0 || s.speed > samples[v].speed) v = i
+    }
+    return MaxIdx(l, r, v)
 }

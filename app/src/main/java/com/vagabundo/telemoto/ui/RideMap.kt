@@ -7,6 +7,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.vagabundo.telemoto.analysis.DriveEvent
 import com.vagabundo.telemoto.analysis.EventType
@@ -20,10 +23,17 @@ import org.osmdroid.views.overlay.Polyline
 import org.osmdroid.views.overlay.TilesOverlay
 import kotlin.math.abs
 
-/** Konum imleci + olay işaretleri. */
-private class MarkerOverlay(private val tm: TmColors) : Overlay() {
+/** Haritada sabit etiket (maks yatış, maks hız). */
+data class MapPin(val lat: Double, val lon: Double, val text: String, val color: androidx.compose.ui.graphics.Color, val fg: androidx.compose.ui.graphics.Color = androidx.compose.ui.graphics.Color.White)
+
+/** Konum imleci + olay işaretleri + maksimum etiketleri + imleç bilgi balonu. */
+private class MarkerOverlay(private val tm: TmColors, private val density: Float) : Overlay() {
     var pos: GeoPoint? = null
     var heading = 0f
+    var pins: List<MapPin> = emptyList()
+    var label: String? = null
+    private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 13f * density; typeface = android.graphics.Typeface.DEFAULT_BOLD }
+    private val box = Paint(Paint.ANTI_ALIAS_FLAG)
     var events: List<DriveEvent> = emptyList()
     var showEvents = false
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -52,6 +62,10 @@ private class MarkerOverlay(private val tm: TmColors) : Overlay() {
                 c.drawCircle(pt.x.toFloat(), pt.y.toFloat(), 13f, stroke)
             }
         }
+        pins.forEach { pin ->
+            proj.toPixels(GeoPoint(pin.lat, pin.lon), pt)
+            drawTag(c, pt.x.toFloat(), pt.y.toFloat(), pin.text, pin.color.toArgb(), pin.fg.toArgb(), dot = true)
+        }
         val p = pos ?: return
         proj.toPixels(p, pt)
         fill.color = 0x40FFB020
@@ -66,6 +80,28 @@ private class MarkerOverlay(private val tm: TmColors) : Overlay() {
         stroke.color = 0xFF0B0E11.toInt()
         c.drawPath(arrow, stroke)
         c.restore()
+        label?.let { drawTag(c, pt.x.toFloat(), pt.y.toFloat() - 32f, it, if (tm.light) 0xF0FFFFFF.toInt() else 0xF0161B21.toInt(), tm.ink.toArgb(), dot = false) }
+    }
+
+    /** Noktanın üstünde, uçlu yuvarlak etiket. Ekran kenarına taşarsa içeri kaydırılır. */
+    private fun drawTag(c: Canvas, x: Float, y: Float, s: String, bg: Int, fg: Int, dot: Boolean) {
+        val padH = 8f * density; val h = 24f * density; val tip = 6f * density
+        val w = text.measureText(s) + 2 * padH
+        val cw = c.width.toFloat()
+        val left = (x - w / 2).coerceIn(4f, (cw - w - 4f).coerceAtLeast(4f))
+        val bottom = y - tip - (if (dot) 4f * density else 0f)
+        box.color = bg
+        box.setShadowLayer(4f, 0f, 1f, 0x55000000)
+        c.drawRoundRect(left, bottom - h, left + w, bottom, h / 2, h / 2, box)
+        box.clearShadowLayer()
+        val tri = Path().apply { moveTo(x - tip, bottom - 1); lineTo(x + tip, bottom - 1); lineTo(x, bottom + tip); close() }
+        c.drawPath(tri, box)
+        if (dot) {
+            c.drawCircle(x, y, 5f * density, box)
+            box.color = 0xFFFFFFFF.toInt(); c.drawCircle(x, y, 2.2f * density, box)
+        }
+        text.color = fg
+        c.drawText(s, left + padH, bottom - h / 2 - (text.descent() + text.ascent()) / 2, text)
     }
 
     private fun tri(x: Float, y: Float, up: Boolean) = Path().apply {
@@ -88,14 +124,20 @@ fun RideMap(
     cursor: Sample?,
     cursorHeading: Float,
     modifier: Modifier = Modifier,
+    pins: List<MapPin> = emptyList(),
+    cursorLabel: String? = null,
+    /** Haritaya/çizgiye dokunulunca en yakın rota noktasının pts içindeki indeksi. */
+    onTapIndex: ((Int) -> Unit)? = null,
 ) {
     val tm = LocalTm.current
     if (androidx.compose.ui.platform.LocalInspectionMode.current) {
         // Önizleme / ekran görüntüsü testi: harita karosu yok, rota çizimi
-        RoutePreview(pts, events, ecoMode, cursor, modifier)
+        RoutePreview(pts, events, ecoMode, cursor, modifier, pins, cursorLabel)
         return
     }
     val holder = remember(tm.light) { arrayOfNulls<MapHolder>(1) }
+    val tapRef = remember { arrayOfNulls<(Int) -> Unit>(1) }
+    tapRef[0] = onTapIndex
     AndroidView(
         modifier = modifier,
         factory = { ctx ->
@@ -104,9 +146,16 @@ fun RideMap(
             mv.setMultiTouchControls(true)
             mv.zoomController.setVisibility(org.osmdroid.views.CustomZoomButtonsController.Visibility.NEVER)
             if (!tm.light) mv.overlayManager.tilesOverlay.setColorFilter(TilesOverlay.INVERT_COLORS)
-            val marker = MarkerOverlay(tm)
+            val marker = MarkerOverlay(tm, ctx.resources.displayMetrics.density)
             holder[0] = MapHolder(mv, marker)
-            buildRoute(mv, pts, tm)
+            // Dokunma: çizgiye ya da haritaya — en yakın rota noktası (60 dp içinde) seçilir.
+            val touch = 60f * ctx.resources.displayMetrics.density
+            val onTap: (GeoPoint) -> Boolean = { gp -> nearestIndex(mv, pts, gp, touch)?.let { i -> tapRef[0]?.invoke(i); true } ?: false }
+            mv.overlays.add(org.osmdroid.views.overlay.MapEventsOverlay(object : org.osmdroid.events.MapEventsReceiver {
+                override fun singleTapConfirmedHelper(p: GeoPoint) = onTap(p)
+                override fun longPressHelper(p: GeoPoint) = false
+            }))
+            buildRoute(mv, pts, tm) { gp -> onTap(gp) }
             mv.overlays.add(marker)
             val good = pts.filter { it.lat != 0.0 }
             if (good.size > 1) {
@@ -121,13 +170,31 @@ fun RideMap(
             h.marker.showEvents = ecoMode
             h.marker.pos = cursor?.takeIf { it.lat != 0.0 }?.let { GeoPoint(it.lat, it.lon) }
             h.marker.heading = cursorHeading
+            h.marker.pins = pins
+            h.marker.label = cursorLabel
             mv.invalidate()
         },
         onRelease = { it.onDetach() },
     )
 }
 
-private fun buildRoute(mv: MapView, pts: List<Sample>, tm: TmColors) {
+/** Ekran pikselinde dokunulan noktaya en yakın rota örneği; maxPx'ten uzaksa null. */
+private fun nearestIndex(mv: MapView, pts: List<Sample>, gp: GeoPoint, maxPx: Float): Int? {
+    val proj = mv.projection
+    val tp = proj.toPixels(gp, null)
+    val q = android.graphics.Point()
+    var best = -1; var bestD = Float.MAX_VALUE
+    pts.forEachIndexed { i, s ->
+        if (s.lat == 0.0) return@forEachIndexed
+        proj.toPixels(GeoPoint(s.lat, s.lon), q)
+        val dx = (q.x - tp.x).toFloat(); val dy = (q.y - tp.y).toFloat()
+        val d = dx * dx + dy * dy
+        if (d < bestD) { bestD = d; best = i }
+    }
+    return if (best >= 0 && bestD <= maxPx * maxPx) best else null
+}
+
+private fun buildRoute(mv: MapView, pts: List<Sample>, tm: TmColors, onTap: (GeoPoint) -> Boolean) {
     if (pts.size < 2) return
     fun colorOf(lean: Float): Int {
         val k = (abs(lean) / 45f).coerceIn(0f, 1f)
@@ -144,6 +211,8 @@ private fun buildRoute(mv: MapView, pts: List<Sample>, tm: TmColors) {
             line.outlinePaint.color = curColor
             line.outlinePaint.strokeWidth = 10f
             line.outlinePaint.strokeCap = Paint.Cap.ROUND
+            line.infoWindow = null                     // boş baloncuk yerine imleç o noktaya gider
+            line.setOnClickListener { _, _, p -> onTap(p) }
             mv.overlays.add(line)
         }
     }
@@ -161,8 +230,10 @@ private fun buildRoute(mv: MapView, pts: List<Sample>, tm: TmColors) {
 }
 
 @Composable
-private fun RoutePreview(pts: List<Sample>, events: List<DriveEvent>, ecoMode: Boolean, cursor: Sample?, modifier: Modifier) {
+private fun RoutePreview(pts: List<Sample>, events: List<DriveEvent>, ecoMode: Boolean, cursor: Sample?, modifier: Modifier, pins: List<MapPin>, cursorLabel: String?) {
     val tm = LocalTm.current
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+    val style = androidx.compose.ui.text.TextStyle(fontSize = 12.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
     androidx.compose.foundation.Canvas(modifier) {
         drawRect(if (tm.light) androidx.compose.ui.graphics.Color(0xFFE6EBEF) else androidx.compose.ui.graphics.Color(0xFF11161B))
         val grid = if (tm.light) androidx.compose.ui.graphics.Color(0xFFD6DDE3) else androidx.compose.ui.graphics.Color(0xFF1A2128)
@@ -194,11 +265,25 @@ private fun RoutePreview(pts: List<Sample>, events: List<DriveEvent>, ecoMode: B
                 else -> {}
             }
         }
+        fun tag(at: androidx.compose.ui.geometry.Offset, s: String, bg: androidx.compose.ui.graphics.Color, fg: androidx.compose.ui.graphics.Color) {
+            val lay = measurer.measure(s, style.copy(color = fg))
+            val w = lay.size.width + 16.dp.toPx(); val h = 22.dp.toPx()
+            val left = (at.x - w / 2).coerceIn(4f, (size.width - w - 4f).coerceAtLeast(4f))
+            val top = at.y - h - 10.dp.toPx()
+            drawRoundRect(bg, androidx.compose.ui.geometry.Offset(left, top), androidx.compose.ui.geometry.Size(w, h), androidx.compose.ui.geometry.CornerRadius(h / 2))
+            drawText(lay, topLeft = androidx.compose.ui.geometry.Offset(left + 8.dp.toPx(), top + (h - lay.size.height) / 2))
+        }
+        pins.forEach { pin ->
+            val c = p(pin.lat, pin.lon)
+            drawCircle(pin.color, 5.dp.toPx(), c); drawCircle(androidx.compose.ui.graphics.Color.White, 2.dp.toPx(), c)
+            tag(c, pin.text, pin.color, pin.fg)
+        }
         cursor?.let {
             val c = p(it.lat, it.lon)
             drawCircle(androidx.compose.ui.graphics.Color(0x40FFB020), 30f, c)
             drawCircle(androidx.compose.ui.graphics.Color(0xFFFFB020), 14f, c)
             drawCircle(androidx.compose.ui.graphics.Color(0xFF0B0E11), 14f, c, style = androidx.compose.ui.graphics.drawscope.Stroke(3f))
+            cursorLabel?.let { l -> tag(c, l, if (tm.light) androidx.compose.ui.graphics.Color(0xF0FFFFFF) else androidx.compose.ui.graphics.Color(0xF0161B21), tm.ink) }
         }
     }
 }
