@@ -78,8 +78,16 @@ fun LiveScreen(onExit: () -> Unit, onSaved: (String) -> Unit) {
     val s by RideSession.flow.collectAsState()
     var dim by remember { mutableStateOf(false) }
 
+    // Ekran yönü: telefon hangi yana yatıksa o yatay yöne SABİTLENİR. Sensöre bırakılmaz; böylece
+    // kilit açılırken titreşimden ekran 180° dönmez. Kalibrasyondan sonra mount'taki duruş esas alınır.
+    // Sabit yön istendiği için sistemin döndürme kilidi açık ya da kapalı olsa da aynı çalışır.
+    val initialSide = remember { currentSideIsPortLeft(activity) }
+    val portLeft: Boolean = s.calib?.portLeft ?: s.portLeft ?: initialSide
+    LaunchedEffect(portLeft) {
+        activity?.requestedOrientation =
+            if (portLeft) ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+    }
     DisposableEffect(Unit) {
-        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         onDispose {
             activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             view.keepScreenOn = false
@@ -170,7 +178,6 @@ private fun CalibrationView(s: LiveState) {
                     Modifier.weight(1f), enabled = s.phase != Phase.CALIBRATING,
                 ) { RecordingService.send(ctx, RecordingService.ACTION_CALIBRATE_AND_START) }
             }
-            Text("Sesli: “kalibre et” · “kaydı başlat” · “olay işaretle” · “kaydı durdur”", color = t.mute, fontSize = 12.sp)
         }
     }
 }
@@ -316,5 +323,15 @@ private fun EcoTile(label: String, value: String, modifier: Modifier, color: Col
     Panel(modifier.fillMaxHeight(), padding = 8.dp) {
         SmallLabel(label)
         BigValue(value, 26.sp, color)
+    }
+}
+
+/** Ekran şu an hangi yatay yöndeyse onu döndürür (ilk açılış, sensör verisi gelmeden önce). */
+private fun currentSideIsPortLeft(activity: Activity?): Boolean {
+    @Suppress("DEPRECATION")
+    val rot = activity?.windowManager?.defaultDisplay?.rotation ?: return true
+    return when (rot) {
+        android.view.Surface.ROTATION_90 -> false   // üst taraf solda → şarj girişi sağda
+        else -> true                                // ROTATION_270 ya da dikey: şarj girişi solda varsay
     }
 }

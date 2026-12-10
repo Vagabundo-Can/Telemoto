@@ -18,6 +18,8 @@ data class LiveState(
     val bubbleRollDeg: Float = 0f,
     val bubblePitchDeg: Float = 0f,
     val stationary: Boolean = false,
+    /** Telefon hangi yana yatık: true = şarj girişi solda, false = sağda, null = belirsiz (dik/elde). */
+    val portLeft: Boolean? = null,
     val gpsFix: Boolean = false,
     val gpsAccuracyM: Float = 0f,
     val elapsedMs: Long = 0,

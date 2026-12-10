@@ -54,20 +54,40 @@ class CoreTest {
     }
 
     @Test
-    fun voice_parse() {
-        assertEquals(com.vagabundo.telemoto.voice.VoiceParser.Cmd.CALIBRATE, com.vagabundo.telemoto.voice.VoiceParser.parse("Kalibre et"))
-        assertEquals(com.vagabundo.telemoto.voice.VoiceParser.Cmd.STOP, com.vagabundo.telemoto.voice.VoiceParser.parse("kaydı durdur"))
-        assertEquals(com.vagabundo.telemoto.voice.VoiceParser.Cmd.MARK, com.vagabundo.telemoto.voice.VoiceParser.parse("olay işaretle"))
-        assertEquals(com.vagabundo.telemoto.voice.VoiceParser.Cmd.START, com.vagabundo.telemoto.voice.VoiceParser.parse("KAYDI BAŞLAT"))
-        assertEquals(null, com.vagabundo.telemoto.voice.VoiceParser.parse("yarın hava nasıl"))
-        assertEquals(null, com.vagabundo.telemoto.voice.VoiceParser.parse("durdur"))
-    }
-
-    @Test
     fun wearProtocol_roundTrip() {
         val s = com.vagabundo.telemoto.data.WearProtocol.State("RECORDING", "ECO", 123456, 18_600.0, 46, -12, 84, 41, 47, 128, true, "a|b")
         val d = com.vagabundo.telemoto.data.WearProtocol.decode(com.vagabundo.telemoto.data.WearProtocol.encode(s))!!
         assertEquals(s.copy(message = "a/b", distanceM = 18_600.0), d)
+    }
+
+    /** Motor rölantide: 42 Hz ±2,5 m/s² ivme, 21 Hz ±0,45 rad/s gyro titreşimi → kalibrasyon geçmeli. */
+    @Test
+    fun calibration_acceptsEngineVibration() {
+        val t = Math.toRadians(30.0)
+        val up = V3(-cos(t), 0.0, sin(t))
+        val rnd = java.util.Random(7)
+        val accel = List(200) { i ->
+            val s = i / 100.0
+            up * g + V3(2.5 * sin(2 * Math.PI * 42 * s), 1.2 * sin(2 * Math.PI * 42 * s + 1), 2.0 * cos(2 * Math.PI * 21 * s)) +
+                V3(rnd.nextGaussian() * 0.4, rnd.nextGaussian() * 0.4, rnd.nextGaussian() * 0.4)
+        }
+        val gyro = List(200) { i ->
+            val s = i / 100.0
+            V3(0.004 + 0.45 * sin(2 * Math.PI * 21 * s), -0.003 + 0.3 * cos(2 * Math.PI * 42 * s), 0.25 * sin(2 * Math.PI * 21 * s + 2))
+        }
+        val r = Calibrator.compute(accel, gyro)
+        assertTrue(r.message, r.ok)
+        assertEquals(30.0, r.pitchDeg, 1.5)
+        assertTrue(r.portLeft)
+    }
+
+    /** Motor yavaşça yana yatırılıyor (0,15 rad/s) → reddedilmeli. */
+    @Test
+    fun calibration_rejectsSlowRoll() {
+        val up = V3(-1.0, 0.0, 0.0)
+        val gyro = List(200) { i -> V3(0.0, if (i >= 100) 0.15 else 0.0, 0.0) }
+        val r = Calibrator.compute(List(200) { up * g }, gyro)
+        assertTrue(!r.ok)
     }
 
     @Test
@@ -126,7 +146,7 @@ class CoreTest {
         while (v > 0.05) add(0.0, -0.3)                                  // durana kadar
         v = 0.0
         repeat(125) { add(0.0, 0.0) }                                   // 5 s bekle
-        repeat(100) { add(0.0, 0.2) }                                   // 4 s kalkış
+        repeat(100) { add(0.0, 0.26) }                                  // 4 s sert kalkış
         repeat(250) { add(0.0, 0.0) }
         return out
     }
@@ -174,11 +194,15 @@ class CoreTest {
 
     @Test
     fun ecoLoss_formula() {
-        val l = RideAnalyzer.computeLoss(18_600.0, 3, 1, 14, 0.31)
-        assertEquals(3.2, l.accel, 0.1)
-        assertEquals(1.34, l.brake, 0.05)
-        assertEquals(2.21, l.stops, 0.05)
-        assertEquals(2.4, l.variation, 0.05)
+        // Normal bir şehir içi gidiş: hiç puan kaybı yok
+        val ok = RideAnalyzer.computeLoss(18_600.0, 3, 1, 14, 0.31)
+        assertEquals(0.0, ok.total, 1e-9)
+        // Sert bir sürüş: 10 km'de 8 ani hızlanma, 4 ani fren, 25 duruş, PKE 0,55 → skor ~77
+        val l = RideAnalyzer.computeLoss(10_000.0, 8, 4, 25, 0.55)
+        assertEquals(9.0, l.accel, 0.01)
+        assertEquals(6.0, l.brake, 0.01)
+        assertEquals(4.5, l.stops, 0.01)
+        assertEquals(3.75, l.variation, 0.01)
     }
 
     @Test

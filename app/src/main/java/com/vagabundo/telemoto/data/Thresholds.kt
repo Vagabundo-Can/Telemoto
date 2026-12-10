@@ -7,9 +7,9 @@ data class Thresholds(
     val perfHardBrakeG: Float = -0.60f,
     val perfAccelG: Float = 0.25f,
     val minEventSec: Float = 0.4f,
-    // Ekonomi
-    val ecoAccelG: Float = 0.15f,
-    val ecoBrakeG: Float = -0.25f,
+    // Ekonomi — normal şehir sürüşündeki kalkış (~0,15–0,2 g) ve frenler (~0,2–0,25 g) olay sayılmaz
+    val ecoAccelG: Float = 0.22f,
+    val ecoBrakeG: Float = -0.30f,
     // Viraj
     val cornerStartDeg: Float = 5f,
     val cornerEndDeg: Float = 3f,

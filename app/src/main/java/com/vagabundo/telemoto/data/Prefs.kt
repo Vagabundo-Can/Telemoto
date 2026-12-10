@@ -11,7 +11,6 @@ data class AppSettings(
     val theme: ThemeMode = ThemeMode.AUTO,
     val th: Thresholds = Thresholds(),
     val voiceFeedback: Boolean = true,
-    val voiceCommands: Boolean = true,
     val ecoCoachVibrate: Boolean = false,
     val lastMode: RideMode = RideMode.PERF,
 )
@@ -27,6 +26,10 @@ class Prefs(ctx: Context) {
 
     private fun load(): AppSettings {
         val d = Thresholds()
+        // v2: ekonomi eşikleri yumuşatıldı (0,15/−0,25 → 0,22/−0,30). Eski kayıtlı değerler sıfırlanır.
+        if (sp.getInt("thVer", 1) < 2) {
+            sp.edit().remove("ecoAccelG").remove("ecoBrakeG").putInt("thVer", 2).apply()
+        }
         return AppSettings(
             theme = runCatching { ThemeMode.valueOf(sp.getString("theme", "AUTO")!!) }.getOrDefault(ThemeMode.AUTO),
             th = Thresholds(
@@ -39,7 +42,6 @@ class Prefs(ctx: Context) {
                 cornerStartDeg = sp.getFloat("cornerStartDeg", d.cornerStartDeg),
             ),
             voiceFeedback = sp.getBoolean("voiceFeedback", true),
-            voiceCommands = sp.getBoolean("voiceCommands", true),
             ecoCoachVibrate = sp.getBoolean("ecoCoachVibrate", false),
             lastMode = RideMode.of(sp.getString("lastMode", "PERF")),
         )
@@ -57,7 +59,6 @@ class Prefs(ctx: Context) {
             .putFloat("ecoBrakeG", n.th.ecoBrakeG)
             .putFloat("cornerStartDeg", n.th.cornerStartDeg)
             .putBoolean("voiceFeedback", n.voiceFeedback)
-            .putBoolean("voiceCommands", n.voiceCommands)
             .putBoolean("ecoCoachVibrate", n.ecoCoachVibrate)
             .putString("lastMode", n.lastMode.code)
             .apply()

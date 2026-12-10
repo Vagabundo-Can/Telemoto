@@ -374,21 +374,21 @@ class RideAnalyzer(
         }
 
         /**
-         * Puan kaybı (100'den düşülür):
-         *  ani hızlanma: 2,0 × (adet / 10 km), en çok 30
-         *  ani fren:     2,5 × (adet / 10 km), en çok 30
-         *  dur-kalk:     4 × max(0, duruş/km − 0,2), en çok 20
-         *  hız dalgalanması (PKE): 40 × max(0, PKE − 0,25 m/s²), en çok 20
+         * Puan kaybı (100'den düşülür). Her kalemde normal trafikte kaçınılmaz olan kadarı ücretsiz:
+         *  ani hızlanma: 1,5 × max(0, adet/10 km − 2), en çok 25
+         *  ani fren:     2,0 × max(0, adet/10 km − 1), en çok 25
+         *  dur-kalk:     3 × max(0, duruş/km − 1,0), en çok 10   (ışıklı şehir trafiği ~0,5–1/km)
+         *  hız dalgalanması (PKE): 25 × max(0, PKE − 0,40 m/s²), en çok 15
          */
         fun computeLoss(distM: Double, acc: Int, brk: Int, stops: Int, pke: Double): EcoLoss {
             if (distM < 100) return EcoLoss(0.0, 0.0, 0.0, 0.0)
             val per10 = 10_000.0 / distM
             val km = distM / 1000.0
             return EcoLoss(
-                accel = min(30.0, 2.0 * acc * per10),
-                brake = min(30.0, 2.5 * brk * per10),
-                stops = min(20.0, 4.0 * max(0.0, stops / km - 0.2)),
-                variation = min(20.0, 40.0 * max(0.0, pke - 0.25)),
+                accel = min(25.0, 1.5 * max(0.0, acc * per10 - 2.0)),
+                brake = min(25.0, 2.0 * max(0.0, brk * per10 - 1.0)),
+                stops = min(10.0, 3.0 * max(0.0, stops / km - 1.0)),
+                variation = min(15.0, 25.0 * max(0.0, pke - 0.40)),
             )
         }
 

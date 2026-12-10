@@ -98,23 +98,9 @@ fun SettingsScreen() {
         }
 
         Panel(Modifier.fillMaxWidth()) {
-            SmallLabel("Sena / sesli komut", t.accInk)
-            Toggle("Sesli komutları dinle", s.voiceCommands) { v -> app.prefs.update { it.copy(voiceCommands = v) } }
-            Toggle("Sena'dan sesli onay", s.voiceFeedback) { v -> app.prefs.update { it.copy(voiceFeedback = v) }; app.speaker.enabled = v }
-            Text(
-                "Kurulum: Sena'nın sesli asistan tuşuna bas → Android hangi uygulamanın açılacağını sorarsa Telemoto › Her zaman. " +
-                    "Daha önce Gemini “her zaman” seçildiyse Varsayılan uygulamalar'dan sıfırla. " +
-                    "Telemoto kayıt dışındayken isteği doğrudan Gemini'ye aktarır.",
-                color = t.mute, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp),
-            )
-            Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                GhostButton("Test et", Modifier.weight(1f), height = 48.dp) {
-                    runCatching { ctx.startActivity(Intent(Intent.ACTION_VOICE_COMMAND).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                }
-                GhostButton("Varsayılan uygulamalar", Modifier.weight(1f), height = 48.dp) {
-                    runCatching { ctx.startActivity(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)) }
-                }
-            }
+            SmallLabel("Sena", t.accInk)
+            Toggle("Sena'dan sesli onay (kayıt başladı, işaretlendi…)", s.voiceFeedback) { v -> app.prefs.update { it.copy(voiceFeedback = v) }; app.speaker.enabled = v }
+            Text("Sena'nın asistan tuşu Telemoto'ya bağlı değil; doğrudan Gemini'ye gider.", color = t.mute, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
         }
 
         Panel(Modifier.fillMaxWidth()) {

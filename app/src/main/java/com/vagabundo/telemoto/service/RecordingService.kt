@@ -347,12 +347,18 @@ class RecordingService : Service(), SensorEventListener, LocationListener {
             lastUiMs = nowE
             val a = lastAcc
             val n = a.norm().coerceAtLeast(0.1)
-            val gyroMax = gyroBuf.takeLast(50).maxOfOrNull { it.norm() } ?: 1.0
+            // Durağanlık: son 0,5 sn'nin ORTALAMA dönüşü (rölanti titreşimi ortalamada sıfırlanır)
+            val recent = gyroBuf.takeLast(50)
+            val gyroMean = if (recent.isEmpty()) 1.0 else recent.fold(V3.ZERO) { s, v -> s + v }.times(1.0 / recent.size).norm()
+            // Yatık taraf: yerçekiminin %50'den fazlası telefonun x ekseninde ise karar verilir
+            val side = when { a.x < -0.5 * n -> true; a.x > 0.5 * n -> false; else -> null }
+            val rollSign = if (side == false) -1.0 else 1.0
             RideSession.update {
                 it.copy(
-                    bubbleRollDeg = Math.toDegrees(asin((a.y / n).coerceIn(-1.0, 1.0))).toFloat(),
+                    portLeft = side ?: it.portLeft,
+                    bubbleRollDeg = (rollSign * Math.toDegrees(asin((a.y / n).coerceIn(-1.0, 1.0)))).toFloat(),
                     bubblePitchDeg = Math.toDegrees(asin((a.z / n).coerceIn(-1.0, 1.0))).toFloat(),
-                    stationary = gyroMax < Calibrator.MAX_GYRO_RAD_S * 2,
+                    stationary = gyroMean < Calibrator.MAX_GYRO_RAD_S,
                     gpsFix = haveFix && nowE - fixElapsed < 3000,
                     gpsAccuracyM = fixAcc,
                 )

@@ -41,6 +41,8 @@ data class CalibrationResult(
     /** Mount'un öne/arkaya eğimi (derece). */
     val pitchDeg: Double,
     val gyroBiasDps: Double,
+    /** Şarj girişi solda mı (ekran yönü bundan seçilir: sol → ters yatay, sağ → yatay). */
+    val portLeft: Boolean = true,
 )
 
 /**
@@ -50,9 +52,15 @@ data class CalibrationResult(
 object Calibrator {
     const val G = 9.80665
 
-    /** Durağanlık sınırları (motor rölantide titreşir, bu yüzden geniş tutuldu). */
-    const val MAX_GYRO_RAD_S = 0.06
-    const val MAX_ACCEL_STD = 0.8
+    /**
+     * Durağanlık sınırları. Motor çalışırken rölanti titreşimi (~20–40 Hz) ham sinyalde ±3 m/s² ve
+     * ±0,5 rad/s tepeler üretir ama ortalaması sıfırdır. Bu yüzden ham tepelere değil, 0,1 sn'lik
+     * blok ortalamalarına ve iki yarı arasındaki yavaş dönmeye bakılır.
+     */
+    const val MAX_GYRO_RAD_S = 0.08          // ortalama dönüş (bias + gerçek dönme)
+    const val MAX_GYRO_DRIFT_RAD_S = 0.03    // 1. ve 2. saniye ortalamaları arası fark
+    const val MAX_ACCEL_BLOCK_STD = 0.35     // 0,1 sn blok ortalamalarının std'si (m/s²)
+    private const val BLOCK = 10
     const val WARN_ROLL_DEG = 3.0
     const val MAX_ROLL_DEG = 12.0
 
@@ -60,14 +68,17 @@ object Calibrator {
         val fail = { msg: String -> CalibrationResult(false, msg, MountRotation.IDENTITY, V3.ZERO, 0.0, 0.0, 0.0) }
         if (accel.size < 50 || gyro.size < 50) return fail("Yeterli sensör verisi yok")
 
-        val aMean = accel.fold(V3.ZERO) { s, v -> s + v } * (1.0 / accel.size)
-        val gMean = gyro.fold(V3.ZERO) { s, v -> s + v } * (1.0 / gyro.size)
-        val aStd = sqrt(accel.sumOf { (it - aMean).let { d -> d dot d } } / accel.size)
-        val gyroMotion = gyro.maxOf { (it - gMean).norm() }
+        fun mean(xs: List<V3>) = xs.fold(V3.ZERO) { s, v -> s + v } * (1.0 / xs.size)
+        val aMean = mean(accel)
+        val gMean = mean(gyro)
+        val aBlocks = accel.chunked(BLOCK).filter { it.size == BLOCK }.map { mean(it) }
+        val aBlockStd = sqrt(aBlocks.sumOf { (it - aMean).let { d -> d dot d } } / aBlocks.size)
+        val gHalf = gyro.size / 2
+        val gDrift = (mean(gyro.subList(0, gHalf)) - mean(gyro.subList(gHalf, gyro.size))).norm()
 
         if (abs(aMean.norm() - G) > 1.5) return fail("İvme ölçer tutarsız (${"%.1f".format(aMean.norm())} m/s²)")
-        if (aStd > MAX_ACCEL_STD || gyroMotion > MAX_GYRO_RAD_S * 4) return fail("Hareket algılandı — 2 sn sabit bekle")
-        if (gMean.norm() > MAX_GYRO_RAD_S) return fail("Gyro sapması yüksek — tekrar dene")
+        if (aBlockStd > MAX_ACCEL_BLOCK_STD || gDrift > MAX_GYRO_DRIFT_RAD_S || gMean.norm() > MAX_GYRO_RAD_S)
+            return fail("Motor hareket ediyor — 2 sn sabit tut (rölanti titreşimi sorun değil)")
 
         val up = aMean.unit()                       // ivme ölçer durağanken yukarıyı gösterir
         // Yatay montaj: şarj girişi solda → telefonun +x'i aşağı bakar (up.x < 0) ve +y sağı gösterir.
@@ -89,6 +100,6 @@ object Calibrator {
         val pitch = Math.toDegrees(asin((V3(0.0, 0.0, 1.0) dot up).coerceIn(-1.0, 1.0)))
 
         val msg = if (abs(rollDeg) > WARN_ROLL_DEG) "Kalibre edildi — yanal eğim ${"%.1f".format(rollDeg)}°: motor dik miydi?" else "Kalibre edildi"
-        return CalibrationResult(true, msg, rot, gMean, rollDeg, pitch, Math.toDegrees(gMean.norm()))
+        return CalibrationResult(true, msg, rot, gMean, rollDeg, pitch, Math.toDegrees(gMean.norm()), portLeft)
     }
 }

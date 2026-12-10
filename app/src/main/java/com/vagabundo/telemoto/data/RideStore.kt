@@ -30,7 +30,7 @@ data class RideSummary(
 class RideStore(ctx: Context) {
     companion object {
         /** Analiz algoritması değişince artar; eski özetler açılışta yeniden hesaplanır. */
-        const val ANALYZER_VERSION = 2
+        const val ANALYZER_VERSION = 3
     }
 
     /** Eski analizle kaydedilmiş özetleri yeni algoritmayla yeniden hesaplar (arka planda çağrılır). */
