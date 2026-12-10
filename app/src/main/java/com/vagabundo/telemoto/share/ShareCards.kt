@@ -121,12 +121,11 @@ object ShareCards {
                 y = cy + r + (if (story) 40f else 26f)
             }
             if (story) {
-                val routeH = if (i.mode == RideMode.PERF) 330f else 420f
-                route(RectF(M, y, w - M, y + routeH), i, glow = pal.dark)
-                y += routeH + 40f
-                fingerprint(RectF(M, y, w - M, y + 120f), i)
-                y += 170f
-                statsRow(y, perfOrEcoStats(i))
+                val statsY = H - 300f
+                val fpTop = statsY - 90f - 130f
+                route(RectF(M, y + 10f, w - M, fpTop - 70f), i, glow = pal.dark)
+                fingerprint(RectF(M, fpTop, w - M, fpTop + 130f), i)
+                statsRow(statsY, perfOrEcoStats(i))
             } else {
                 route(RectF(M, y, w * 0.56f, H - 150f), i, glow = pal.dark)
                 statGrid(RectF(w * 0.60f, y + 10f, w - M, H - 160f), perfOrEcoStats(i))
@@ -219,10 +218,12 @@ object ShareCards {
             text(hero, M - 8f, y, heroSize, pal.ink, heavy)
             val hx = M + measure(hero, heroSize, heavy) + 24f
             val sideCol = if (cr.right) pal.right else pal.left
-            text(if (cr.right) "SAĞ" else "SOL", hx, y - heroSize * 0.42f, 70f, sideCol, heavy)
-            text("VİRAJ", hx, y - heroSize * 0.42f + 62f, 44f, pal.mute, bold, spacing = 0.12f)
-            val tSize = fit(i.title.uppercase(TR), w - hx - M, 44f, 28f, bold)
-            text(i.title.uppercase(TR), hx, y - 6f, tSize, pal.mute, bold, spacing = 0.06f)
+            val sz = heroSize * 0.24f
+            val side = if (cr.right) "SAĞ " else "SOL "
+            text(side, hx, y - heroSize * 0.40f, sz, sideCol, heavy)
+            text("VİRAJ", hx + measure(side, sz, heavy), y - heroSize * 0.40f, sz, pal.mute, heavy)
+            val tSize = fit(i.title.uppercase(TR), w - hx - M, 44f, 26f, bold)
+            text(i.title.uppercase(TR), hx, y - 8f, tSize, pal.mute, bold, spacing = 0.06f)
 
             // Virajın kendisi: 150 m önce → 150 m sonra
             val seg = cornerSegment(i, cr)
@@ -321,7 +322,7 @@ object ShareCards {
                 val r1 = r - 44f; val r2 = r - (if (major) 80f else 60f)
                 tick.color = if (major) pal.mute else pal.faint; tick.strokeWidth = if (major) 5f else 3f
                 c.drawLine(cx + r1 * cos(a).toFloat(), cy + r1 * sin(a).toFloat(), cx + r2 * cos(a).toFloat(), cy + r2 * sin(a).toFloat(), tick)
-                if (major && d != 0) {
+                if (major && abs(d) >= 45) {
                     val rl = r - 112f
                     textC("${abs(d)}", cx + rl * cos(a).toFloat(), cy + rl * sin(a).toFloat() + 12f, 34f, pal.mute, bold)
                 }
@@ -343,7 +344,7 @@ object ShareCards {
             // merkez: büyük sayı
             val mx = max(maxL, maxR)
             textC("MAKS YATIŞ", cx, cy - r * 0.56f, r * 0.095f, pal.mute, bold, spacing = 0.2f)
-            textC("${mx.toInt()}°", cx + r * 0.05f, cy - r * 0.02f, r * 0.62f, pal.ink, heavy)
+            textC("${mx.toInt()}°", cx + r * 0.05f, cy - r * 0.02f, r * 0.58f, pal.ink, heavy)
             // taban: sol/sağ
             val by = cy + r * 0.0f + 10f
             val sl = "SOL ${maxL.toInt()}°"; val sr = "SAĞ ${maxR.toInt()}°"
@@ -583,33 +584,45 @@ object ShareCards {
                 c.drawLine(pr.x(g[k - 1]), pr.y(g[k - 1]), pr.x(g[k]), pr.y(g[k]), p)
             }
             p.alpha = 255
-            // giriş / apeks / çıkış işaretleri
+            // giriş / apeks / çıkış işaretleri; etiketler çakışırsa noktanın altına ya da daha yukarı alınır
+            val placed = ArrayList<RectF>()
             fun pin(idx: Int, label: String, color: Int) {
                 val q = s[idx]; if (q.lat == 0.0) return
                 val x = pr.x(q); val y = pr.y(q)
+                val cands = listOf(y - 34f to false, y + 34f to true, y - 104f to false, y + 104f to true, y - 174f to false, y + 174f to true)
+                val (yy, below) = cands.firstOrNull { (e, b) -> placed.none { RectF.intersects(it, tagRect(x, e, label, b)) } } ?: cands[0]
+                placed += tagRect(x, yy, label, below)
+                if (abs(yy - y) > 50f) c.drawLine(x, y, x, yy, Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color; strokeWidth = 3f })
                 val d = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color }
                 c.drawCircle(x, y, 18f, d); d.color = pal.bgTop; c.drawCircle(x, y, 7f, d)
-                tag(x, y - 34f, label, color)
+                tag(x, yy, label, color, below)
             }
+            pin(cr.apexIdx, "APEKS ${cr.maxLean.toInt()}° · ${kmh(cr.vApex)}", pal.accent)
             pin(cr.startIdx, "GİRİŞ ${kmh(cr.vIn)}", pal.ink)
             pin(cr.endIdx, "ÇIKIŞ ${kmh(cr.vOut)}", pal.ink)
-            pin(cr.apexIdx, "APEKS ${cr.maxLean.toInt()}° · ${kmh(cr.vApex)}", pal.accent)
+        }
+
+        fun tagRect(x: Float, yEdge: Float, s: String, below: Boolean): RectF {
+            val bw = measure(s, 32f, heavy, 0.04f) + 32f; val bh = 54f
+            val left = (x - bw / 2).coerceIn(M / 2, w - M / 2 - bw)
+            return if (below) RectF(left, yEdge, left + bw, yEdge + bh) else RectF(left, yEdge - bh, left + bw, yEdge)
         }
 
         /** Okunaklı etiket kutusu, ucu noktayı gösterir. */
-        fun tag(x: Float, yBottom: Float, s: String, color: Int) {
+        fun tag(x: Float, yEdge: Float, s: String, color: Int, below: Boolean = false) {
             val size = 32f
-            val tw = measure(s, size, heavy, 0.04f)
-            val bw = tw + 32f; val bh = 54f
-            val left = (x - bw / 2).coerceIn(M / 2, w - M / 2 - bw)
-            val r = RectF(left, yBottom - bh, left + bw, yBottom)
+            val r = tagRect(x, yEdge, s, below)
             val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = if (pal.dark) 0xF0101418.toInt() else 0xF0FFFFFF.toInt() }
             p.setShadowLayer(10f, 0f, 3f, 0x66000000)
-            c.drawRoundRect(r, bh / 2, bh / 2, p)
+            c.drawRoundRect(r, r.height() / 2, r.height() / 2, p)
             p.clearShadowLayer()
-            val tri = Path().apply { moveTo(x - 10f, yBottom - 1f); lineTo(x + 10f, yBottom - 1f); lineTo(x, yBottom + 12f); close() }
-            c.drawPath(tri, p)
-            text(s, left + 16f, yBottom - bh / 2 + size * 0.36f, size, color, heavy, spacing = 0.04f)
+            // uç yalnızca noktaya bitişik etikette (ilk yerleşim) çizilir
+            if (abs(yEdge - (if (below) r.top else r.bottom)) < 1f) {
+                val tri = if (below) Path().apply { moveTo(x - 10f, r.top + 1f); lineTo(x + 10f, r.top + 1f); lineTo(x, r.top - 12f); close() }
+                else Path().apply { moveTo(x - 10f, r.bottom - 1f); lineTo(x + 10f, r.bottom - 1f); lineTo(x, r.bottom + 12f); close() }
+                if (x > r.left + 14f && x < r.right - 14f) c.drawPath(tri, p)
+            }
+            text(s, r.left + 16f, r.centerY() + size * 0.36f, size, color, heavy, spacing = 0.04f)
         }
 
         fun miniRoute(r: RectF, i: ShareInput, cr: Corner) {
