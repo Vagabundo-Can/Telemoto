@@ -110,11 +110,11 @@ private class Loaded(
     val idx: IntArray,
 )
 
-@Composable
 enum class DetailPanel(val label: String) { CORNERS("Virajlar"), CHART("Grafik"), GAUGE("Gösterge"), ECO("Ekonomi") }
 
 private val SPEEDS = intArrayOf(1, 2, 4, 8, 16)
 
+@Composable
 fun RideDetailScreen(id: String, onBack: () -> Unit, initialFraction: Float = 0f, initialPanel: DetailPanel? = null) {
     val t = LocalTm.current
     val ctx = LocalContext.current
