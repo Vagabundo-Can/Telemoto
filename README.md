@@ -28,3 +28,14 @@ E,<t>,MARK
 
 ## Derleme
 `main`'e her push'ta GitHub Actions birim testleri çalıştırır ve APK üretir (Actions › Build APK › `telemoto-apk`).
+
+## MotoDeck köprüsü
+
+`bridge/BridgeService` dışa açık bir Messenger servisi. MotoDeck (Self-Mode Android Auto kabuğu) buna bağlanıp
+balon, panel ve alt banner için canlı durumu ~4 Hz alır ve `start / mark / stop` komutları yollar.
+Protokol `bridge/BridgeProtocol.kt` dosyasında; MotoDeck tarafına birebir kopyalanır.
+
+- İzin: `com.vagabundo.permission.BRIDGE` (signature). MotoDeck de `app/telemoto-dev.keystore` ile imzalanmalı.
+- `start` komutu Telemoto arka plandayken Android 12+ kısıtına takılırsa servis `need_app` olayı döner;
+  MotoDeck o zaman Telemoto'yu öne açar.
+- Android Auto ekranına dokunulmaz (orası Google Maps). Telemoto'nun kendi haritası OSM olarak kalır.
