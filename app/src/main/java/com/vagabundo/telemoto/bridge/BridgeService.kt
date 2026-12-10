@@ -71,7 +71,11 @@ class BridgeService : Service() {
         val phase = RideSession.flow.value.phase
         val (action, mode) = BridgeProtocol.commandToAction(cmd, phase, app.prefs.value.lastMode) ?: return
         try {
-            RecordingService.send(this, action, mode)
+            if (action == RecordingService.ACTION_STOP || action == RecordingService.ACTION_MARK) {
+                // Kayıt servisi zaten ön planda çalışıyor: düz startService arka plandan da izinli,
+                // startForegroundService ise Android 12+ arka planda reddedilebiliyordu (durdur kayboluyordu).
+                startService(android.content.Intent(this, RecordingService::class.java).setAction(action))
+            } else RecordingService.send(this, action, mode)
         } catch (e: Exception) {
             // Android 12+: Telemoto arka plandayken ön plan servisi başlatılamaz → MotoDeck uygulamayı açsın
             send(BridgeProtocol.MSG_EVT, Bundle().apply { putString(BridgeProtocol.KEY_EVT, BridgeProtocol.EVT_NEED_APP) }, replyTo)
