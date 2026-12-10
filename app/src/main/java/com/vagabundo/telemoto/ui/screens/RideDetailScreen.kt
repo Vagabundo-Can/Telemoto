@@ -233,7 +233,7 @@ fun RideDetailScreen(id: String, onBack: () -> Unit, initialFraction: Float = 0f
         }
 
         // Harita (üst)
-        Box(Modifier.fillMaxWidth().weight(0.85f)) {
+        Box(Modifier.fillMaxWidth().weight(0.72f)) {
             val label = cur?.let {
                 val v = "${(it.speed * 3.6f).toInt()} km/h"
                 if (tab == RideMode.PERF) "$v · ${abs(it.lean).toInt()}°${if (abs(it.lean) < 5) "" else if (it.lean > 0) " S" else " L"}"
@@ -278,7 +278,7 @@ fun RideDetailScreen(id: String, onBack: () -> Unit, initialFraction: Float = 0f
                         PerfTiles(d.stats)
                     }
                     DetailPanel.GAUGE -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (cur != null) ReplayGauge(cur, d.stats, Modifier.fillMaxWidth().height(230.dp))
+                        if (cur != null) ReplayGauge(cur, d.stats, Modifier.fillMaxWidth().height(205.dp))
                         if (cur != null) GaugeInfo(d, cur, si)
                     }
                     DetailPanel.ECO -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
