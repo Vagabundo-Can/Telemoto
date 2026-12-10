@@ -30,6 +30,11 @@ import com.vagabundo.telemoto.ui.LocalTm
 import com.vagabundo.telemoto.ui.TelemotoTheme
 import com.vagabundo.telemoto.ui.screens.LiveScreen
 import com.vagabundo.telemoto.ui.screens.RideDetailScreen
+import com.vagabundo.telemoto.ui.screens.DetailPanel
+import com.vagabundo.telemoto.ui.screens.GarageScreen
+import com.vagabundo.telemoto.ui.screens.MapScreen
+import com.vagabundo.telemoto.ui.screens.RidesScreen
+import com.vagabundo.telemoto.ui.screens.MoreScreen
 import com.vagabundo.telemoto.ui.screens.SettingsScreen
 import com.vagabundo.telemoto.ui.screens.SummaryScreen
 import org.junit.Assume.assumeTrue
@@ -107,27 +112,27 @@ class ManualScreenshotTest {
     @Config(qualifiers = "w873dp-h393dp-land-xxhdpi")
     @Test fun t06_live_eco() { RideSession.state.value = recording(RideMode.ECO); shot("06_ekonomi_koyu", false) { LiveScreen({}, {}) } }
 
-    @Config(qualifiers = "w393dp-h1000dp-port-xxhdpi")
-    @Test fun t07_detail_perf() {
+    private fun detail(id: String, light: Boolean, frac: Float, panel: DetailPanel, wait: String, name: String) {
         rule.setContent {
             CompositionLocalProvider(LocalInspectionMode provides true) {
-                TelemotoTheme(false) { Box(Modifier.fillMaxSize().background(LocalTm.current.bg)) { RideDetailScreen(SampleRides.PERF_ID, {}, initialFraction = 0.42f) } }
+                TelemotoTheme(light) { Box(Modifier.fillMaxSize().background(LocalTm.current.bg)) { RideDetailScreen(id, {}, initialFraction = frac, initialPanel = panel) } }
             }
         }
-        waitText("En derin")
-        rule.onRoot().captureRoboImage("$out/07_analiz_performans.png")
+        waitText(wait)
+        rule.waitForIdle()
+        rule.onRoot().captureRoboImage("$out/$name.png")
     }
 
-    @Config(qualifiers = "w393dp-h1000dp-port-xxhdpi")
-    @Test fun t08_detail_eco() {
-        rule.setContent {
-            CompositionLocalProvider(LocalInspectionMode provides true) {
-                TelemotoTheme(true) { Box(Modifier.fillMaxSize().background(LocalTm.current.bg)) { RideDetailScreen("20261125-081100", {}, initialFraction = 0.3f) } }
-            }
-        }
-        waitText("Puan kaybı")
-        rule.onRoot().captureRoboImage("$out/08_analiz_ekonomi.png")
-    }
+    @Test fun t07_detail_perf() = detail(SampleRides.PERF_ID, false, 0.42f, DetailPanel.GAUGE, "Gaz", "07_analiz_gosterge")
+    @Test fun t07b_detail_corners() = detail(SampleRides.PERF_ID, false, 0.42f, DetailPanel.CORNERS, "En derin", "07b_analiz_virajlar")
+    @Test fun t07c_detail_chart() = detail(SampleRides.PERF_ID, true, 0.42f, DetailPanel.CHART, "Maks sol", "07c_analiz_grafik")
+    @Test fun t08_detail_eco() = detail("20261125-081100", true, 0.3f, DetailPanel.ECO, "Puan kaybı", "08_analiz_ekonomi")
+
+    @Config(qualifiers = "w393dp-h1900dp-port-xxhdpi")
+    @Test fun t01b_garage_full() = shot("01b_garaj_tamami", false) { GarageScreen({}, {}, {}) }
+    @Test fun t19_map() = shot("19_harita", false) { MapScreen {} }
+    @Test fun t20_rides() = shot("20_suruslar", false) { RidesScreen {} }
+    @Test fun t21_more() = shot("21_diger", false) { MoreScreen {} }
 
     @Test fun t09_summary() = shot("09_ozet", false) { SummaryScreen() }
 

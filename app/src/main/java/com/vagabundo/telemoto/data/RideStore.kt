@@ -90,7 +90,27 @@ class RideStore(ctx: Context) {
         }
     }
 
+    /**
+     * Harita sekmesi için seyreltilmiş iz (en çok ~400 nokta). İlk istekte .ridelog'dan üretilir ve
+     * .trk dosyasına önbelleklenir.
+     */
+    fun track(id: String): List<Pair<Double, Double>> {
+        val f = File(dir, "$id.trk")
+        if (f.exists()) return f.readLines().mapNotNull { l -> l.split(',').takeIf { it.size == 2 }?.let { it[0].toDouble() to it[1].toDouble() } }
+        val pts = runCatching {
+            val fixes = RideLogFormat.read(logFile(id)).samples.filter { it.gpsFresh && it.lat != 0.0 }
+            val step = maxOf(1, fixes.size / 400)
+            fixes.filterIndexed { i, _ -> i % step == 0 }.map { it.lat to it.lon }
+        }.getOrDefault(emptyList())
+        if (pts.isNotEmpty()) f.writeText(pts.joinToString("\n") { String.format(Locale.US, "%.6f,%.6f", it.first, it.second) })
+        return pts
+    }
+
+    /** Belirli bir zamandan sonraki sürüşlerin toplam km'si (bakım sayaçları). */
+    fun kmSince(epochMs: Long): Double = list().filter { it.startEpochMs >= epochMs }.sumOf { it.distanceM } / 1000.0
+
     fun delete(id: String) {
+        File(dir, "$id.trk").delete()
         logFile(id).delete(); sumFile(id).delete()
         File(dir, "$id.gpx").delete(); File(dir, "$id.csv").delete()
     }

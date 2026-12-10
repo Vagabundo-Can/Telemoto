@@ -202,7 +202,7 @@ fun <T> Segmented(options: List<Pair<T, String>>, selected: T, modifier: Modifie
 
 // ---------- İkonlar ----------
 
-enum class Ico { BACK, SHARE, RIDE, LIST, CHART, GEAR, MIC, GPS, PHONE }
+enum class Ico { BACK, SHARE, RIDE, LIST, CHART, GEAR, MIC, GPS, PHONE, BIKE, MAP, PEAKS, DOTS, PLAY, PAUSE, PREV, NEXT, FF, GAUGE, LEAF, CURVE, WAVE, CLOSE }
 
 @Composable
 fun TmIcon(kind: Ico, color: Color, size: Dp = 22.dp) {
@@ -219,6 +219,23 @@ fun TmIcon(kind: Ico, color: Color, size: Dp = 22.dp) {
             Ico.GEAR -> { drawCircle(color, 3f * s, center, style = st); for (k in 0 until 8) { val a = k * Math.PI / 4; drawLine(color, Offset(12f * s + (6f * s * cos(a)).toFloat(), 12f * s + (6f * s * sin(a)).toFloat()), Offset(12f * s + (9.5f * s * cos(a)).toFloat(), 12f * s + (9.5f * s * sin(a)).toFloat()), 2f * s, StrokeCap.Round) } }
             Ico.MIC -> { drawRoundRect(color, Offset(9f * s, 3f * s), Size(6f * s, 12f * s), androidx.compose.ui.geometry.CornerRadius(3f * s), style = st); drawPath(p(5f, 11f, 5f, 12f), color, style = st); drawArc(color, 0f, 180f, false, Offset(5f * s, 5f * s), Size(14f * s, 13f * s), style = st); drawPath(p(12f, 18f, 12f, 21f), color, style = st) }
             Ico.GPS -> { drawCircle(color, 3f * s, center, style = st); drawPath(p(12f, 2f, 12f, 5f), color, style = st); drawPath(p(12f, 19f, 12f, 22f), color, style = st); drawPath(p(2f, 12f, 5f, 12f), color, style = st); drawPath(p(19f, 12f, 22f, 12f), color, style = st) }
+            Ico.BIKE -> {
+                drawCircle(color, 4.5f * s, Offset(5.5f * s, 16f * s), style = st); drawCircle(color, 4.5f * s, Offset(18.5f * s, 16f * s), style = st)
+                drawPath(p(5.5f, 16f, 10f, 11f, 15f, 11f, 18.5f, 16f), color, style = st); drawPath(p(15f, 11f, 13.5f, 6.5f, 16.5f, 6.5f), color, style = st); drawPath(p(8f, 11f, 9f, 8.5f, 13f, 8.5f), color, style = st)
+            }
+            Ico.MAP -> { drawPath(p(3f, 6f, 9f, 4f, 15f, 6f, 21f, 4f, 21f, 18f, 15f, 20f, 9f, 18f, 3f, 20f, 3f, 6f), color, style = st); drawPath(p(9f, 4f, 9f, 18f), color, style = st); drawPath(p(15f, 6f, 15f, 20f), color, style = st) }
+            Ico.PEAKS -> { drawPath(p(2f, 19f, 9f, 6f, 13f, 13f, 16f, 9f, 22f, 19f, 2f, 19f), color, style = st); drawPath(p(7.5f, 9f, 9f, 10.5f, 10.5f, 9f), color, style = Stroke(1.5f * s, cap = StrokeCap.Round)) }
+            Ico.DOTS -> { for (x in listOf(5f, 12f, 19f)) drawCircle(color, 2f * s, Offset(x * s, 12f * s), style = Stroke(1.6f * s)) }
+            Ico.PLAY -> drawPath(p(8f, 5f, 19f, 12f, 8f, 19f, 8f, 5f), color)
+            Ico.PAUSE -> { drawRoundRect(color, Offset(7f * s, 5f * s), Size(3.5f * s, 14f * s), androidx.compose.ui.geometry.CornerRadius(1f * s)); drawRoundRect(color, Offset(13.5f * s, 5f * s), Size(3.5f * s, 14f * s), androidx.compose.ui.geometry.CornerRadius(1f * s)) }
+            Ico.PREV -> { drawPath(p(6f, 5f, 6f, 19f), color, style = st); drawPath(p(18f, 5f, 9f, 12f, 18f, 19f, 18f, 5f), color, style = st) }
+            Ico.NEXT -> { drawPath(p(18f, 5f, 18f, 19f), color, style = st); drawPath(p(6f, 5f, 15f, 12f, 6f, 19f, 6f, 5f), color, style = st) }
+            Ico.FF -> { drawPath(p(3f, 6f, 11f, 12f, 3f, 18f, 3f, 6f), color, style = st); drawPath(p(11f, 6f, 19f, 12f, 11f, 18f, 11f, 6f), color, style = st) }
+            Ico.GAUGE -> { drawArc(color, 140f, 260f, false, Offset(3f * s, 3f * s), Size(18f * s, 18f * s), style = st); drawPath(p(12f, 13f, 15.5f, 8.5f), color, style = st); drawCircle(color, 1.6f * s, Offset(12f * s, 13f * s)) }
+            Ico.LEAF -> { drawPath(Path().apply { moveTo(5f * s, 19f * s); cubicTo(4f * s, 9f * s, 11f * s, 4f * s, 20f * s, 4f * s); cubicTo(20f * s, 13f * s, 15f * s, 20f * s, 5f * s, 19f * s) }, color, style = st); drawPath(p(5f, 19f, 13f, 11f), color, style = st) }
+            Ico.CURVE -> { drawPath(Path().apply { moveTo(5f * s, 21f * s); cubicTo(5f * s, 12f * s, 19f * s, 13f * s, 19f * s, 3f * s) }, color, style = st); drawCircle(color, 2f * s, Offset(12f * s, 12.3f * s)) }
+            Ico.WAVE -> { drawPath(p(3f, 4f, 3f, 20f, 21f, 20f), color, style = st); drawPath(Path().apply { moveTo(5f * s, 14f * s); cubicTo(8f * s, 4f * s, 10f * s, 4f * s, 12f * s, 12f * s); cubicTo(14f * s, 18f * s, 17f * s, 18f * s, 20f * s, 9f * s) }, color, style = st) }
+            Ico.CLOSE -> { drawPath(p(6f, 6f, 18f, 18f), color, style = st); drawPath(p(18f, 6f, 6f, 18f), color, style = st) }
             Ico.PHONE -> { drawRoundRect(color, Offset(7f * s, 2f * s), Size(10f * s, 20f * s), androidx.compose.ui.geometry.CornerRadius(2f * s), style = st); drawPath(p(11f, 18f, 13f, 18f), color, style = st) }
         }
     }
@@ -302,13 +319,24 @@ fun ScoreRing(score: Int?, label: String, modifier: Modifier = Modifier) {
     }
 }
 
-fun ecoLabel(score: Int?) = when {
+/** Akıcılık skoru adları: her 10 puanlık dilimin kendi adı var. */
+fun ecoLabel(score: Int?): String = when {
     score == null -> "1 km sonra"
-    score >= 85 -> "Çok akıcı"
-    score >= 70 -> "Akıcı"
-    score >= 50 -> "Dalgalı"
-    else -> "Sert"
+    else -> ECO_NAMES[(score / 10).coerceIn(0, 9)]
 }
+
+val ECO_NAMES = listOf(
+    "Kalkış provası",   // 0–9
+    "Rodeo",            // 10–19
+    "Sert",             // 20–29
+    "Gaz-fren",         // 30–39
+    "Sarsıntılı",       // 40–49
+    "Dalgalı",          // 50–59
+    "Kıpır kıpır",      // 60–69
+    "Dengeli",          // 70–79
+    "Akıcı",            // 80–89
+    "Su gibi",          // 90–100
+)
 
 /** Boyuna ivme çubuğu: ±0,40 g, ortada yumuşak bölge. */
 @Composable

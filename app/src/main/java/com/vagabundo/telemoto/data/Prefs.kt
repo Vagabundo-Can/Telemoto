@@ -65,6 +65,29 @@ class Prefs(ctx: Context) {
         _flow.value = n
     }
 
+    // ---- Garaj: motor adı ve bakım ----
+    var bikeName: String
+        get() = sp.getString("bikeName", "") ?: ""
+        set(v) { sp.edit().putString("bikeName", v.trim()).apply() }
+
+    /** Zincir yağlama aralığı (km). */
+    var chainIntervalKm: Int
+        get() = sp.getInt("chainKm", 600)
+        set(v) { sp.edit().putInt("chainKm", v).apply() }
+
+    /** Servis aralığı (km). */
+    var serviceIntervalKm: Int
+        get() = sp.getInt("serviceKm", 12_000)
+        set(v) { sp.edit().putInt("serviceKm", v).apply() }
+
+    /** Son zincir yağlama / servis zamanı (epoch ms); 0 = hiç işaretlenmedi. */
+    var chainLastMs: Long
+        get() = sp.getLong("chainLast", 0L)
+        set(v) { sp.edit().putLong("chainLast", v).apply() }
+    var serviceLastMs: Long
+        get() = sp.getLong("serviceLast", 0L)
+        set(v) { sp.edit().putLong("serviceLast", v).apply() }
+
     /** Paylaşım kartında görünen kullanıcı adı (ör. Instagram). */
     var shareHandle: String
         get() = sp.getString("handle", "") ?: ""

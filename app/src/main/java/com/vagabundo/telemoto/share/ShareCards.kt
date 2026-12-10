@@ -245,7 +245,6 @@ object ShareCards {
                 Stat("GİRİŞ", "${kmh(cr.vIn)}", pal.ink, "km/h"),
                 Stat("APEKS", "${kmh(cr.vApex)}", pal.accent, "km/h"),
                 Stat("ÇIKIŞ", "${kmh(cr.vOut)}", pal.ink, "km/h"),
-                Stat("FREN", if (cr.braked) "VAR" else "YOK", if (cr.braked) pal.red else pal.green),
             ))
             footer(i.handle, H - 72f)
             grain(10)
@@ -361,7 +360,7 @@ object ShareCards {
             p.color = pal.faint
             c.drawArc(oval, 135f, 270f, false, p)
             val sc = score ?: 0
-            val col = when { sc >= 85 -> pal.green; sc >= 70 -> 0xFF9BD34A.toInt(); sc >= 50 -> pal.accent; else -> pal.red }
+            val col = when { sc >= 80 -> pal.green; sc >= 70 -> 0xFF9BD34A.toInt(); sc >= 50 -> pal.accent; else -> pal.red }
             if (score != null) {
                 if (pal.dark) {
                     p.color = col; p.alpha = 150; p.strokeWidth = 50f; p.maskFilter = BlurMaskFilter(30f, BlurMaskFilter.Blur.NORMAL)
@@ -376,9 +375,7 @@ object ShareCards {
             textC(ecoWord(score), cx, cy + r * 0.62f, r * 0.15f, col, heavy, spacing = 0.1f)
         }
 
-        fun ecoWord(s: Int?) = when {
-            s == null -> ""; s >= 85 -> "ÇOK AKICI"; s >= 70 -> "AKICI"; s >= 50 -> "DALGALI"; else -> "SERT"
-        }
+        fun ecoWord(s: Int?) = if (s == null) "" else com.vagabundo.telemoto.ui.components.ecoLabel(s).uppercase(TR)
 
         /** Rota çizimi. Performans: yatışa göre renk/kalınlık. Ekonomi: boyuna ivmeye göre renk. */
         fun route(r: RectF, i: ShareInput, glow: Boolean, white: Boolean = false, shadowed: Boolean = false) {

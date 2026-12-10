@@ -9,13 +9,26 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -38,12 +51,14 @@ import com.vagabundo.telemoto.ui.LocalTm
 import com.vagabundo.telemoto.ui.TelemotoTheme
 import com.vagabundo.telemoto.ui.components.Ico
 import com.vagabundo.telemoto.ui.components.TmIcon
-import com.vagabundo.telemoto.ui.screens.HistoryScreen
-import com.vagabundo.telemoto.ui.screens.HomeScreen
+import com.vagabundo.telemoto.ui.screens.GarageScreen
+import com.vagabundo.telemoto.ui.screens.MapScreen
+import com.vagabundo.telemoto.ui.screens.MoreScreen
+import com.vagabundo.telemoto.ui.screens.RidesScreen
+import com.vagabundo.telemoto.ui.components.IconBtn
 import com.vagabundo.telemoto.ui.screens.LiveScreen
 import com.vagabundo.telemoto.ui.screens.RideDetailScreen
 import com.vagabundo.telemoto.ui.screens.SettingsScreen
-import com.vagabundo.telemoto.ui.screens.SummaryScreen
 
 class MainActivity : ComponentActivity(), SensorEventListener {
 
@@ -88,8 +103,9 @@ class MainActivity : ComponentActivity(), SensorEventListener {
 
 object Routes {
     const val HOME = "home"
-    const val HISTORY = "history"
-    const val SUMMARY = "summary"
+    const val MAP = "map"
+    const val RIDES = "rides"
+    const val MORE = "more"
     const val SETTINGS = "settings"
     const val LIVE = "live"
     const val RIDE = "ride/{id}"
@@ -110,30 +126,32 @@ fun AppRoot() {
     }
 
     val tabs = listOf(
-        Triple(Routes.HOME, "Sürüş", Ico.RIDE),
-        Triple(Routes.HISTORY, "Geçmiş", Ico.LIST),
-        Triple(Routes.SUMMARY, "Özet", Ico.CHART),
-        Triple(Routes.SETTINGS, "Ayarlar", Ico.GEAR),
+        Triple(Routes.HOME, "Garaj", Ico.BIKE),
+        Triple(Routes.MAP, "Harita", Ico.MAP),
+        Triple(Routes.RIDES, "Sürüşler", Ico.PEAKS),
+        Triple(Routes.MORE, "Diğer", Ico.DOTS),
     )
-    val showBar = route in tabs.map { it.first }
+    val showBar = route in tabs.map { it.first } || route == Routes.SETTINGS
 
     Box(Modifier.fillMaxSize().background(t.bg).safeDrawingPadding()) {
         Column(Modifier.fillMaxSize()) {
             Box(Modifier.weight(1f)) { NavGraph(nav) }
             if (showBar) {
-                NavigationBar(containerColor = t.surf) {
+                // BMW Connected tarzı koyu alt çubuk: her iki temada da siyah, seçili sekme beyaz + amber çizgi
+                Row(Modifier.fillMaxWidth().height(64.dp).background(Color(0xFF050608))) {
                     tabs.forEach { (r, label, ico) ->
-                        val sel = route == r
-                        NavigationBarItem(
-                            selected = sel,
-                            onClick = { if (!sel) nav.navigate(r) { popUpTo(Routes.HOME); launchSingleTop = true } },
-                            icon = { TmIcon(ico, if (sel) t.accInk else t.mute) },
-                            label = { Text(label) },
-                            colors = NavigationBarItemDefaults.colors(
-                                selectedTextColor = t.accInk, unselectedTextColor = t.mute,
-                                indicatorColor = Amber.copy(alpha = 0.18f),
-                            ),
-                        )
+                        val sel = route == r || (r == Routes.MORE && route == Routes.SETTINGS)
+                        Column(
+                            Modifier.weight(1f).fillMaxHeight()
+                                .clickable(role = Role.Tab) { if (!sel || route == Routes.SETTINGS) nav.navigate(r) { popUpTo(Routes.HOME); launchSingleTop = true } }
+                                .semantics { contentDescription = label },
+                            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+                        ) {
+                            Box(Modifier.width(28.dp).height(3.dp).background(if (sel) Amber else Color.Transparent))
+                            Spacer(Modifier.height(8.dp))
+                            TmIcon(ico, if (sel) Color.White else Color(0xFF7C8793), 26.dp)
+                            Text(label, color = if (sel) Color.White else Color(0xFF7C8793), fontSize = 10.sp, modifier = Modifier.padding(top = 2.dp))
+                        }
                     }
                 }
             }
@@ -145,11 +163,21 @@ fun AppRoot() {
 private fun NavGraph(nav: NavHostController) {
     NavHost(nav, startDestination = Routes.HOME) {
         composable(Routes.HOME) {
-            HomeScreen(onStartLive = { nav.navigate(Routes.LIVE) }, onOpenRide = { nav.navigate(Routes.ride(it)) })
+            GarageScreen(
+                onStartLive = { nav.navigate(Routes.LIVE) },
+                onOpenRide = { nav.navigate(Routes.ride(it)) },
+                onOpenRides = { nav.navigate(Routes.RIDES) { popUpTo(Routes.HOME); launchSingleTop = true } },
+            )
         }
-        composable(Routes.HISTORY) { HistoryScreen(onOpenRide = { nav.navigate(Routes.ride(it)) }) }
-        composable(Routes.SUMMARY) { SummaryScreen() }
-        composable(Routes.SETTINGS) { SettingsScreen() }
+        composable(Routes.MAP) { MapScreen(onOpenRide = { nav.navigate(Routes.ride(it)) }) }
+        composable(Routes.RIDES) { RidesScreen(onOpenRide = { nav.navigate(Routes.ride(it)) }) }
+        composable(Routes.MORE) { MoreScreen(onSettings = { nav.navigate(Routes.SETTINGS) }) }
+        composable(Routes.SETTINGS) {
+            Column(Modifier.fillMaxSize()) {
+                Row(Modifier.padding(start = 12.dp, top = 8.dp)) { IconBtn(Ico.BACK, "Geri") { nav.popBackStack() } }
+                Box(Modifier.weight(1f)) { SettingsScreen() }
+            }
+        }
         composable(Routes.LIVE) {
             LiveScreen(
                 onExit = { nav.popBackStack() },

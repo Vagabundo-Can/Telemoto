@@ -21,6 +21,9 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -81,6 +84,15 @@ fun SettingsScreen() {
             SmallLabel("Viraj tespiti", t.accInk)
             Thr("Viraj başlangıcı (yatış)", "${s.th.cornerStartDeg.toInt()}°", s.th.cornerStartDeg, 3f..20f, t.ink, step = 1f) { v -> th { it.copy(cornerStartDeg = v) } }
             Text("Bitiş: 3° altında 0,5 sn. S virajda yön değişince yeni viraj sayılır.", color = t.mute, fontSize = 12.sp)
+        }
+
+        Panel(Modifier.fillMaxWidth()) {
+            SmallLabel("Bakım (Garaj kartı)", t.accInk)
+            var chain by remember { mutableIntStateOf(app.prefs.chainIntervalKm) }
+            var service by remember { mutableIntStateOf(app.prefs.serviceIntervalKm) }
+            Thr("Zincir yağlama aralığı", "$chain km", chain.toFloat(), 300f..1500f, t.ink, step = 50f) { v -> chain = v.toInt(); app.prefs.chainIntervalKm = chain }
+            Thr("Servis aralığı", "$service km", service.toFloat(), 4000f..24000f, t.ink, step = 1000f) { v -> service = v.toInt(); app.prefs.serviceIntervalKm = service }
+            Text("CRF1000L Avrupa planı: yağ + filtre 12.000 km ya da yılda bir (DCT’de debriyaj yağ filtresi de). Zinciri yağmurlu sürüşten sonra aralığı beklemeden yağla.", color = t.mute, fontSize = 12.sp)
         }
 
         Panel(Modifier.fillMaxWidth()) {
