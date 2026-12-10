@@ -586,6 +586,10 @@ object ShareCards {
             p.alpha = 255
             // giriş / apeks / çıkış işaretleri; etiketler çakışırsa noktanın altına ya da daha yukarı alınır
             val placed = ArrayList<RectF>()
+            // Noktaların kendisi de engel: etiket başka bir noktanın üstüne binmesin
+            listOf(cr.apexIdx, cr.startIdx, cr.endIdx).map { s[it] }.filter { it.lat != 0.0 }.forEach { q ->
+                placed += RectF(pr.x(q) - 24f, pr.y(q) - 24f, pr.x(q) + 24f, pr.y(q) + 24f)
+            }
             fun pin(idx: Int, label: String, color: Int) {
                 val q = s[idx]; if (q.lat == 0.0) return
                 val x = pr.x(q); val y = pr.y(q)
