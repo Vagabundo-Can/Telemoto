@@ -51,7 +51,6 @@ import com.vagabundo.telemoto.analysis.RideStats
 import com.vagabundo.telemoto.data.RideLogFormat
 import com.vagabundo.telemoto.data.RideMode
 import com.vagabundo.telemoto.data.Sample
-import com.vagabundo.telemoto.share.CardTemplate
 import com.vagabundo.telemoto.share.ShareCards
 import com.vagabundo.telemoto.ui.Amber
 import com.vagabundo.telemoto.ui.LocalTm
@@ -267,33 +266,9 @@ fun RideDetailScreen(id: String, onBack: () -> Unit, initialFraction: Float = 0f
         )
     }
     if (showShare) {
-        var tpl by remember { mutableStateOf<CardTemplate>(if (tab == RideMode.ECO) ShareCards.TOPO else ShareCards.NIGHT) }
-        var cardTitle by remember { mutableStateOf(title) }
-        AlertDialog(
-            onDismissRequest = { showShare = false },
-            title = { Text("Paylaşım görseli") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(cardTitle, { cardTitle = it }, label = { Text("Başlık") }, singleLine = true)
-                    Text("Tema ve yerleşim", color = t.mute, fontSize = 12.sp)
-                    ShareCards.ALL.chunked(2).forEach { row ->
-                        Segmented(row.map { it to it.label }, tpl, Modifier.fillMaxWidth()) { tpl = it }
-                    }
-                    Text("İçerik: ${if (tab == RideMode.ECO) "ekonomi" else "performans"} özeti", color = t.mute, fontSize = 12.sp)
-                }
-            },
-            confirmButton = {
-                TextButton({
-                    showShare = false
-                    scope.launch {
-                        val bmp = withContext(Dispatchers.Default) {
-                            ShareCards.render(tpl, cardTitle.ifBlank { title }, tab, d.parsed.header.startEpochMs, mapPts, d.stats)
-                        }
-                        ShareCards.saveAndShare(ctx, bmp, "telemoto-$id-${tpl.id}")
-                    }
-                }) { Text("Oluştur ve paylaş") }
-            },
-            dismissButton = { TextButton({ showShare = false }) { Text("Vazgeç") } },
+        ShareSheet(
+            rideId = id, initialTitle = title, mode = tab, startMs = d.parsed.header.startEpochMs,
+            samples = samples, stats = d.stats, onDismiss = { showShare = false },
         )
     }
 }

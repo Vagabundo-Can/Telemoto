@@ -65,6 +65,11 @@ class Prefs(ctx: Context) {
         _flow.value = n
     }
 
+    /** Paylaşım kartında görünen kullanıcı adı (ör. Instagram). */
+    var shareHandle: String
+        get() = sp.getString("handle", "") ?: ""
+        set(v) { sp.edit().putString("handle", v.trim()).apply() }
+
     // Yakıt dolumları: "epoch;litre;km|…"
     fun fuelFills(): List<FuelFill> =
         (sp.getString("fuel", "") ?: "").split('|').mapNotNull { e ->

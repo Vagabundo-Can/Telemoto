@@ -23,6 +23,9 @@ import com.vagabundo.telemoto.service.LiveState
 import com.vagabundo.telemoto.service.Phase
 import com.vagabundo.telemoto.service.RideSession
 import com.vagabundo.telemoto.share.ShareCards
+import com.vagabundo.telemoto.share.ShareFormat
+import com.vagabundo.telemoto.share.ShareInput
+import com.vagabundo.telemoto.share.ShareStyle
 import com.vagabundo.telemoto.ui.LocalTm
 import com.vagabundo.telemoto.ui.TelemotoTheme
 import com.vagabundo.telemoto.ui.screens.LiveScreen
@@ -134,11 +137,43 @@ class ManualScreenshotTest {
     @Test fun t11_share_cards() {
         val p = RideLogFormat.read(app.store.logFile(SampleRides.PERF_ID))
         val st = RideAnalyzer.analyze(p.samples, emptyList(), app.prefs.value.th)
-        val route = p.samples.filterIndexed { i, _ -> i % 25 == 0 }
+        val e = RideLogFormat.read(app.store.logFile("20261125-081100"))
+        val est = RideAnalyzer.analyze(e.samples, emptyList(), app.prefs.value.th)
         File(out).mkdirs()
-        listOf(ShareCards.NIGHT to "11_paylasim_gece_916", ShareCards.TOPO to "12_paylasim_topo_169").forEach { (tpl, name) ->
-            val bmp = ShareCards.render(tpl, "Karagöl Sürüşü", RideMode.PERF, p.header.startEpochMs, route, st)
+        val perf = ShareInput("Karagöl Sürüşü", RideMode.PERF, p.header.startEpochMs, p.samples, st, "umutcan.moto", demoPhoto())
+        val eco = ShareInput("Ev → İş", RideMode.ECO, e.header.startEpochMs, e.samples, est, "umutcan.moto", null)
+        listOf(
+            Triple(ShareStyle.APEKS, ShareFormat.STORY, perf) to "11_paylasim_apeks_916",
+            Triple(ShareStyle.VIRAJ, ShareFormat.STORY, perf) to "12_paylasim_viraj_916",
+            Triple(ShareStyle.FOTO, ShareFormat.STORY, perf) to "13_paylasim_foto_916",
+            Triple(ShareStyle.STICKER, ShareFormat.STORY, perf) to "14_paylasim_cikartma",
+            Triple(ShareStyle.TOPO, ShareFormat.FEED, perf) to "15_paylasim_topo_45",
+            Triple(ShareStyle.APEKS, ShareFormat.FEED, perf) to "16_paylasim_apeks_45",
+            Triple(ShareStyle.APEKS, ShareFormat.STORY, eco) to "17_paylasim_eko_916",
+            Triple(ShareStyle.VIRAJ, ShareFormat.FEED, perf) to "18_paylasim_viraj_45",
+        ).forEach { (cfg, name) ->
+            val bmp = ShareCards.render(app, cfg.first, cfg.second, cfg.third)
             File(out, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
         }
     }
+
+    /** Test için yapay "fotoğraf": gün batımı, dağ silüeti, yol. */
+    private fun demoPhoto(): Bitmap {
+        val b = Bitmap.createBitmap(1200, 1800, Bitmap.Config.ARGB_8888)
+        val c = android.graphics.Canvas(b)
+        val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        p.shader = android.graphics.LinearGradient(0f, 0f, 0f, 1100f, intArrayOf(0xFF1E3550.toInt(), 0xFFE0784A.toInt(), 0xFFF6C26B.toInt()), floatArrayOf(0f, 0.65f, 1f), android.graphics.Shader.TileMode.CLAMP)
+        c.drawRect(0f, 0f, 1200f, 1100f, p); p.shader = null
+        p.color = 0xFFFFE2A0.toInt(); c.drawCircle(820f, 900f, 90f, p)
+        p.color = 0xFF3B2B3F.toInt()
+        c.drawPath(android.graphics.Path().apply { moveTo(0f, 1000f); lineTo(260f, 760f); lineTo(470f, 930f); lineTo(700f, 700f); lineTo(980f, 960f); lineTo(1200f, 820f); lineTo(1200f, 1800f); lineTo(0f, 1800f); close() }, p)
+        p.color = 0xFF1C1820.toInt()
+        c.drawPath(android.graphics.Path().apply { moveTo(0f, 1150f); lineTo(400f, 1060f); lineTo(800f, 1120f); lineTo(1200f, 1040f); lineTo(1200f, 1800f); lineTo(0f, 1800f); close() }, p)
+        p.color = 0xFF2E2A2E.toInt()
+        c.drawPath(android.graphics.Path().apply { moveTo(560f, 1110f); lineTo(640f, 1110f); lineTo(1100f, 1800f); lineTo(100f, 1800f); close() }, p)
+        p.color = 0xFFF2E6C0.toInt(); p.strokeWidth = 8f
+        var y = 1140f; while (y < 1800f) { val k = (y - 1110f) / 690f; c.drawLine(600f, y, 600f, y + 30f + 40f * k, p); y += 70f + 90f * k }
+        return b
+    }
+
 }
