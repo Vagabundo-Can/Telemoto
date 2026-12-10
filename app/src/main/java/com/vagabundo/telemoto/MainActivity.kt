@@ -4,7 +4,13 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.app.PendingIntent
+import android.content.Intent
+import android.os.Build
 import android.os.Bundle
+import androidx.lifecycle.lifecycleScope
+import com.vagabundo.telemoto.service.RecordingService
+import kotlinx.coroutines.launch
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -79,6 +85,37 @@ class MainActivity : ComponentActivity(), SensorEventListener {
             }
             TelemotoTheme(light) { AppRoot() }
         }
+        handleRemote(intent)
+        // MotoDeck'ten başlatıldıysa: kayıt başlayınca MotoDeck sürüş ekranına geri dön
+        lifecycleScope.launch {
+            RideSession.flow.collect { st ->
+                val back = RemoteStart.returnTo
+                if (back != null && st.phase == Phase.RECORDING) {
+                    RemoteStart.returnTo = null
+                    runCatching { back.send() }
+                }
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleRemote(intent)
+    }
+
+    /** MotoDeck "Kaydı başlat": Telemoto ön plandayken servisi başlat (konum izni ancak böyle verilir), kalibre et, kayda geç. */
+    private fun handleRemote(i: Intent?) {
+        if (i?.getBooleanExtra(RemoteStart.EXTRA_AUTO_START, false) != true) return
+        i.removeExtra(RemoteStart.EXTRA_AUTO_START)
+        @Suppress("DEPRECATION")
+        RemoteStart.returnTo = if (Build.VERSION.SDK_INT >= 33)
+            i.getParcelableExtra(RemoteStart.EXTRA_RETURN, PendingIntent::class.java)
+        else i.getParcelableExtra(RemoteStart.EXTRA_RETURN)
+        if (RideSession.flow.value.phase != Phase.RECORDING)
+            RecordingService.send(this, RecordingService.ACTION_CALIBRATE_AND_START)
+        else RemoteStart.returnTo?.let { runCatching { it.send() }; RemoteStart.returnTo = null }
+        RemoteStart.goLive.value = true
     }
 
     override fun onResume() {
@@ -99,6 +136,14 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     }
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+}
+
+/** MotoDeck'ten gelen "kaydı başlat" isteği. */
+object RemoteStart {
+    const val EXTRA_AUTO_START = "com.vagabundo.telemoto.extra.AUTO_START"
+    const val EXTRA_RETURN = "com.vagabundo.telemoto.extra.RETURN"
+    @Volatile var returnTo: PendingIntent? = null
+    val goLive = mutableStateOf(false)
 }
 
 object Routes {
@@ -123,6 +168,14 @@ fun AppRoot() {
     // Kayıt sürüyorsa uygulama açıldığında canlı ekrana git
     LaunchedEffect(Unit) {
         if (live.phase != Phase.IDLE) nav.navigate(Routes.LIVE)
+    }
+    // MotoDeck isteği: servis hazırlanmaya başlayınca canlı (kalibrasyon) ekranına geç
+    val goLive by RemoteStart.goLive
+    LaunchedEffect(goLive, live.phase) {
+        if (goLive && live.phase != Phase.IDLE) {
+            RemoteStart.goLive.value = false
+            if (route != Routes.LIVE) nav.navigate(Routes.LIVE) { launchSingleTop = true }
+        }
     }
 
     val tabs = listOf(
