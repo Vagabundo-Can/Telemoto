@@ -10,6 +10,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.viewinterop.AndroidView
 import com.vagabundo.telemoto.analysis.DriveEvent
 import com.vagabundo.telemoto.analysis.EventType
@@ -147,7 +148,8 @@ fun RideMap(
     val tapRef = remember { arrayOfNulls<(Int) -> Unit>(1) }
     tapRef[0] = onTapIndex
     AndroidView(
-        modifier = modifier,
+        // Harita kendi kutusunun dışına taşıp üstteki başlığı (geri, menü, paylaş) örtmesin
+        modifier = modifier.clipToBounds(),
         factory = { ctx ->
             val mv = MapView(ctx)
             mv.setTileSource(TileSourceFactory.MAPNIK)

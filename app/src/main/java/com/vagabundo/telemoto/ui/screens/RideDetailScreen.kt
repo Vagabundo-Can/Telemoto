@@ -1,5 +1,7 @@
 package com.vagabundo.telemoto.ui.screens
 
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.zIndex
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -200,7 +202,7 @@ fun RideDetailScreen(id: String, onBack: () -> Unit, initialFraction: Float = 0f
 
     Column(Modifier.fillMaxSize()) {
         // Başlık
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.fillMaxWidth().zIndex(1f).background(t.bg).padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             IconBtn(Ico.BACK, "Geri", onBack)
             Column(Modifier.weight(1f).clickable { showRename = true }) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -233,7 +235,7 @@ fun RideDetailScreen(id: String, onBack: () -> Unit, initialFraction: Float = 0f
         }
 
         // Harita (üst)
-        Box(Modifier.fillMaxWidth().weight(0.72f)) {
+        Box(Modifier.fillMaxWidth().weight(0.72f).clipToBounds()) {
             val label = cur?.let {
                 val v = "${(it.speed * 3.6f).toInt()} km/h"
                 if (tab == RideMode.PERF) "$v · ${abs(it.lean).toInt()}°${if (abs(it.lean) < 5) "" else if (it.lean > 0) " S" else " L"}"
