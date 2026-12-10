@@ -92,7 +92,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                 val back = RemoteStart.returnTo
                 if (back != null && st.phase == Phase.RECORDING) {
                     RemoteStart.returnTo = null
-                    runCatching { back.send() }
+                    runCatching { sendBack(back) }
                 }
             }
         }
@@ -102,6 +102,12 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         super.onNewIntent(intent)
         setIntent(intent)
         handleRemote(intent)
+    }
+
+    private fun sendBack(p: PendingIntent) {
+        val opts = if (Build.VERSION.SDK_INT >= 34) android.app.ActivityOptions.makeBasic()
+            .setPendingIntentBackgroundActivityStartMode(android.app.ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED).toBundle() else null
+        p.send(this, 0, null, null, null, null, opts)
     }
 
     /** MotoDeck "Kaydı başlat": Telemoto ön plandayken servisi başlat (konum izni ancak böyle verilir), kalibre et, kayda geç. */
@@ -114,7 +120,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         else i.getParcelableExtra(RemoteStart.EXTRA_RETURN)
         if (RideSession.flow.value.phase != Phase.RECORDING)
             RecordingService.send(this, RecordingService.ACTION_CALIBRATE_AND_START)
-        else RemoteStart.returnTo?.let { runCatching { it.send() }; RemoteStart.returnTo = null }
+        else RemoteStart.returnTo?.let { runCatching { sendBack(it) }; RemoteStart.returnTo = null }
         RemoteStart.goLive.value = true
     }
 
