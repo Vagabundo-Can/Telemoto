@@ -1,5 +1,6 @@
 package com.vagabundo.telemoto.ui.screens
 
+import androidx.compose.foundation.gestures.draggable
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.zIndex
 import androidx.compose.foundation.Canvas
@@ -234,8 +235,27 @@ fun RideDetailScreen(id: String, onBack: () -> Unit, initialFraction: Float = 0f
             IconBtn(Ico.SHARE, "Paylaş") { showShare = true }
         }
 
-        // Harita (üst)
-        Box(Modifier.fillMaxWidth().weight(0.72f).clipToBounds()) {
+        // Harita + sürüklenebilir alt panel (Instagram yorumları gibi: tutamaçtan çek, üç konuma oturur)
+        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+        val full = constraints.maxHeight.toFloat()
+        val dens = androidx.compose.ui.platform.LocalDensity.current
+        val minPx = with(dens) { 200.dp.toPx() }.coerceAtMost(full)
+        val anchors = listOf(minPx, (full * 0.615f).coerceAtLeast(minPx), full)
+        val sheet = remember { androidx.compose.animation.core.Animatable(-1f) }
+        LaunchedEffect(full) {
+            sheet.snapTo(if (sheet.value < 0) anchors[1] else anchors.minBy { abs(it - sheet.value) })
+        }
+        val sheetPx = if (sheet.value < 0) anchors[1] else sheet.value
+        fun settle(v: Float) = scope.launch {
+            val proj = sheet.value - v * 0.12f
+            sheet.animateTo(anchors.minBy { abs(it - proj) }, androidx.compose.animation.core.spring(dampingRatio = 0.85f, stiffness = 500f))
+        }
+        val dragState = androidx.compose.foundation.gestures.rememberDraggableState { dy ->
+            scope.launch { sheet.snapTo((sheet.value - dy).coerceIn(minPx, full)) }
+        }
+        val dragMod = Modifier.draggable(dragState, androidx.compose.foundation.gestures.Orientation.Vertical, onDragStopped = { v -> settle(v) })
+        Column(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxWidth().height(with(dens) { (full - sheetPx).coerceAtLeast(0f).toDp() }).clipToBounds()) {
             val label = cur?.let {
                 val v = "${(it.speed * 3.6f).toInt()} km/h"
                 if (tab == RideMode.PERF) "$v · ${abs(it.lean).toInt()}°${if (abs(it.lean) < 5) "" else if (it.lean > 0) " S" else " L"}"
@@ -253,13 +273,19 @@ fun RideDetailScreen(id: String, onBack: () -> Unit, initialFraction: Float = 0f
 
         // Alt panel (BMW tarzı sekmeli sayfa)
         Column(
-            Modifier.fillMaxWidth().weight(1.15f).shadow(12.dp, RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
+            Modifier.fillMaxWidth().height(with(dens) { sheetPx.toDp() }).shadow(12.dp, RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
                 .clip(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)).background(t.surf),
         ) {
-            Box(Modifier.fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) {
-                Box(Modifier.width(44.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(t.line))
+            // Tutamaç: sürükle ya da dokun (orta ↔ tam ekran)
+            Box(
+                Modifier.fillMaxWidth().height(24.dp).then(dragMod)
+                    .clickable { scope.launch { sheet.animateTo(if (sheet.value < anchors[2] - 1f) anchors[2] else anchors[1]) } }
+                    .semantics { contentDescription = "Paneli aç ya da kapat" },
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(Modifier.width(44.dp).height(5.dp).clip(RoundedCornerShape(3.dp)).background(t.mute.copy(alpha = 0.55f)))
             }
-            Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+            Row(Modifier.fillMaxWidth().then(dragMod)) {
                 listOf(DetailPanel.CORNERS to Ico.CURVE, DetailPanel.CHART to Ico.WAVE, DetailPanel.GAUGE to Ico.GAUGE, DetailPanel.ECO to Ico.LEAF).forEach { (p, ico) ->
                     val sel = p == panel
                     Column(
@@ -324,6 +350,8 @@ fun RideDetailScreen(id: String, onBack: () -> Unit, initialFraction: Float = 0f
                     }
                 }
             }
+        }
+        }
         }
     }
 
