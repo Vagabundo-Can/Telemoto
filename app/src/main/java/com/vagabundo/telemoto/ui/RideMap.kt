@@ -62,9 +62,12 @@ private class MarkerOverlay(private val tm: TmColors, private val density: Float
                 c.drawCircle(pt.x.toFloat(), pt.y.toFloat(), 13f, stroke)
             }
         }
+        // İmleç balonu bir maks etiketinin üstüne binerse o etiketin yalnızca noktası çizilir
+        val cp = pos?.let { proj.toPixels(it, null) }
         pins.forEach { pin ->
             proj.toPixels(GeoPoint(pin.lat, pin.lon), pt)
-            drawTag(c, pt.x.toFloat(), pt.y.toFloat(), pin.text, pin.color.toArgb(), pin.fg.toArgb(), dot = true)
+            val near = cp != null && abs(cp.x - pt.x) < 110f * density && abs(cp.y - pt.y) < 40f * density
+            drawTag(c, pt.x.toFloat(), pt.y.toFloat(), pin.text, pin.color.toArgb(), pin.fg.toArgb(), dot = true, textOn = !near)
         }
         val p = pos ?: return
         proj.toPixels(p, pt)
@@ -84,7 +87,12 @@ private class MarkerOverlay(private val tm: TmColors, private val density: Float
     }
 
     /** Noktanın üstünde, uçlu yuvarlak etiket. Ekran kenarına taşarsa içeri kaydırılır. */
-    private fun drawTag(c: Canvas, x: Float, y: Float, s: String, bg: Int, fg: Int, dot: Boolean) {
+    private fun drawTag(c: Canvas, x: Float, y: Float, s: String, bg: Int, fg: Int, dot: Boolean, textOn: Boolean = true) {
+        if (!textOn) {
+            box.color = bg; c.drawCircle(x, y, 5f * density, box)
+            box.color = 0xFFFFFFFF.toInt(); c.drawCircle(x, y, 2.2f * density, box)
+            return
+        }
         val padH = 8f * density; val h = 24f * density; val tip = 6f * density
         val w = text.measureText(s) + 2 * padH
         val cw = c.width.toFloat()
@@ -273,10 +281,12 @@ private fun RoutePreview(pts: List<Sample>, events: List<DriveEvent>, ecoMode: B
             drawRoundRect(bg, androidx.compose.ui.geometry.Offset(left, top), androidx.compose.ui.geometry.Size(w, h), androidx.compose.ui.geometry.CornerRadius(h / 2))
             drawText(lay, topLeft = androidx.compose.ui.geometry.Offset(left + 8.dp.toPx(), top + (h - lay.size.height) / 2))
         }
+        val cc = cursor?.let { p(it.lat, it.lon) }
         pins.forEach { pin ->
             val c = p(pin.lat, pin.lon)
             drawCircle(pin.color, 5.dp.toPx(), c); drawCircle(androidx.compose.ui.graphics.Color.White, 2.dp.toPx(), c)
-            tag(c, pin.text, pin.color, pin.fg)
+            val near = cc != null && abs(cc.x - c.x) < 110.dp.toPx() && abs(cc.y - c.y) < 40.dp.toPx()
+            if (!near) tag(c, pin.text, pin.color, pin.fg)
         }
         cursor?.let {
             val c = p(it.lat, it.lon)
